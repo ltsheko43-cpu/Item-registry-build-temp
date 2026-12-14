@@ -1,0 +1,955 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+نظام تسجيل الأصناف
+إدارة الحرب الإلكترونية - علم إيمان تطور
+"""
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+import sqlite3
+import os
+import sys
+import platform
+import subprocess
+import tempfile
+import shutil
+
+try:
+    from PIL import Image, ImageTk, ImageDraw
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
+
+# ===== Constants =====
+APP_TITLE = "نظام تسجيل الأصناف"
+DB_NAME = "items_registry.db"
+LOGO_PNG = "logo.png"
+LOGO_ICO = "logo.ico"
+SIGNATURE_LINE1 = "\u0625\u0639\u062f\u0627\u062f"  # إعداد
+SIGNATURE_LINE2 = "\u0631\u0627\u0626\u062f / \u0634\u0631\u064a\u0641 \u0645\u062d\u0633\u0646 \u062f\u0633\u0648\u0642\u064a"  # رائد / شريف محسن دسوقي
+STATUSES = ["\u0635\u0627\u0644\u062d", "\u0639\u0627\u0637\u0644"]  # صالح, عاطل
+
+
+# ===== Helper Functions =====
+
+def _get_script_dir():
+    """Get the directory where the script/exe is located"""
+    if hasattr(sys, '_MEIPASS'):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _get_program_dir():
+    """Get the permanent directory containing the script or EXE.
+
+    Important: for a PyInstaller one-file EXE, _MEIPASS is temporary and is
+    deleted after the program closes. It must never be used for user data.
+    """
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _get_data_dir():
+    """Return a permanent, writable directory for the SQLite database."""
+    if platform.system() == "Windows":
+        base_dir = os.environ.get("APPDATA") or os.path.expanduser("~")
+        data_dir = os.path.join(base_dir, "Item Registry System")
+    else:
+        data_dir = os.path.join(os.path.expanduser("~"), ".item-registry")
+
+    os.makedirs(data_dir, exist_ok=True)
+    return data_dir
+
+
+def _create_signature(parent):
+    """
+    Create signature widget using native Tkinter labels.
+    Uses a right-aligned container frame for proper RTL display.
+    """
+    frame = tk.Frame(parent, bg="#f5f5f5")
+    frame.pack(side="bottom", fill="x", pady=5)
+
+    # Separator line
+    sep = ttk.Separator(frame, orient="horizontal")
+    sep.pack(fill="x", padx=10, pady=(0, 8))
+
+    # Right-aligned container for RTL text
+    container = tk.Frame(frame, bg="#f5f5f5")
+    container.pack(side="right", padx=15, pady=2)
+
+    # Signature text - pack from right, text aligned right
+    label1 = tk.Label(container,
+                      text=SIGNATURE_LINE1,
+                      font=("Arial", 18, "bold"),
+                      bg="#f5f5f5", fg="#2c3e50",
+                      justify="right")
+    label1.pack()
+
+    label2 = tk.Label(container,
+                      text=SIGNATURE_LINE2,
+                      font=("Arial", 16, "bold"),
+                      bg="#f5f5f5", fg="#2c3e50",
+                      justify="right")
+    label2.pack()
+
+    return frame
+
+
+def _add_watermark(parent, width=800, height=600):
+    """Add logo watermark as background canvas"""
+    if not HAS_PIL:
+        return None
+
+    script_dir = _get_script_dir()
+    logo_path = os.path.join(script_dir, LOGO_PNG)
+    if not os.path.exists(logo_path):
+        return None
+
+    try:
+        img = Image.open(logo_path)
+        img = img.resize((width, height), Image.LANCZOS)
+        img = img.convert("RGBA")
+
+        # Make watermark semi-transparent (25% opacity = clearly visible)
+        r, g, b, a = img.split()
+        a = a.point(lambda x: int(x * 0.25))
+        img = Image.merge("RGBA", (r, g, b, a))
+
+        watermark_tk = ImageTk.PhotoImage(img)
+
+        canvas = tk.Canvas(parent, width=width, height=height,
+                           highlightthickness=0, bg="#f5f5f5")
+        canvas.place(relx=0.5, rely=0.5, anchor="center")
+        canvas.create_image(width // 2, height // 2,
+                            image=watermark_tk, anchor="center")
+        canvas._watermark = watermark_tk  # prevent garbage collection
+
+        return canvas
+    except Exception as e:
+        print(f"Watermark error: {e}")
+        return None
+
+
+def _set_window_icon(window):
+    """Set the application window icon"""
+    script_dir = _get_script_dir()
+    ico_path = os.path.join(script_dir, LOGO_ICO)
+    if os.path.exists(ico_path):
+        try:
+            window.iconbitmap(ico_path)
+        except:
+            pass
+
+
+def _print_item(item_data):
+    """Print item details"""
+    item_id, name, status, number, unit, notes = item_data
+
+    # Create temp file with item details
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt",
+                                      delete=False, encoding="utf-8") as f:
+        f.write("=" * 50 + "\n")
+        f.write(f"{'نظام تسجيل الأصناف':^40}\n")
+        f.write(f"{'إدارة الحرب الإلكترونية':^40}\n")
+        f.write("=" * 50 + "\n\n")
+        f.write(f"اسم الصنف: {name}\n")
+        f.write(f"الحالة: {status}\n")
+        f.write(f"الرقم: {number}\n")
+        f.write(f"الوحدة: {unit}\n")
+        if notes:
+            f.write(f"ملاحظات: {notes}\n")
+        f.write("\n" + "-" * 50 + "\n")
+        f.write(f"{SIGNATURE_LINE1}\n")
+        f.write(f"{SIGNATURE_LINE2}\n")
+        temp_path = f.name
+
+    # Print using platform command
+    system = platform.system()
+    if system == "Windows":
+        try:
+            subprocess.run([
+                'powershell', '-Command',
+                f'Start-Process -FilePath "{temp_path}" -Verb Print'
+            ], check=True, capture_output=True, timeout=10)
+            messagebox.showinfo("طباعة", "تم إرسال الصنف للطابعة")
+        except:
+            messagebox.showerror("خطأ", "فشل الطباعة. تأكد من تثبيت الطابعة.")
+    elif system == "Linux":
+        try:
+            subprocess.run(['lp', temp_path], check=True, capture_output=True, timeout=10)
+            messagebox.showinfo("طباعة", "تم إرسال الصنف للطابعة")
+        except:
+            messagebox.showerror("خطأ", "فشل الطباعة.")
+    else:
+        messagebox.showinfo("طباعة", "الطباعة غير مدعومة على هذا النظام.")
+
+    try:
+        os.unlink(temp_path)
+    except:
+        pass
+
+
+# ===== Database Manager =====
+
+class DatabaseManager:
+    """SQLite database manager for items"""
+
+    def __init__(self):
+        self.db_path = os.path.join(_get_data_dir(), DB_NAME)
+        self._migrate_old_database_if_needed()
+        self._init_db()
+
+    def _migrate_old_database_if_needed(self):
+        """Copy a database made by an older build into the permanent folder."""
+        if os.path.exists(self.db_path):
+            return
+
+        old_db_path = os.path.join(_get_program_dir(), DB_NAME)
+        if os.path.abspath(old_db_path) == os.path.abspath(self.db_path):
+            return
+
+        if os.path.exists(old_db_path):
+            try:
+                shutil.copy2(old_db_path, self.db_path)
+            except OSError:
+                # The application can still create a new database below.
+                pass
+
+    def _init_db(self):
+        """Initialize database and create table if not exists"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'صالح',
+                number TEXT DEFAULT '',
+                unit TEXT DEFAULT '',
+                notes TEXT DEFAULT ''
+            )
+        """)
+        conn.commit()
+        conn.close()
+
+    def get_all_items(self):
+        """Get all items from database"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, name, status, number, unit, notes FROM items ORDER BY id")
+        items = cursor.fetchall()
+        conn.close()
+        return items
+
+    def add_item(self, name, status, number, unit, notes):
+        """Add new item"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO items (name, status, number, unit, notes) VALUES (?, ?, ?, ?, ?)",
+            (name, status, number, unit, notes)
+        )
+        conn.commit()
+        conn.close()
+
+    def update_item(self, item_id, name, status, number, unit, notes):
+        """Update existing item"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE items SET name=?, status=?, number=?, unit=?, notes=? WHERE id=?",
+            (name, status, number, unit, notes, item_id)
+        )
+        conn.commit()
+        conn.close()
+
+    def delete_item(self, item_id):
+        """Delete item"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM items WHERE id=?", (item_id,))
+        conn.commit()
+        conn.close()
+
+    def search_items(self, query):
+        """Search items by name, number, or status"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        search_term = f"%{query}%"
+        cursor.execute(
+            "SELECT id, name, status, number, unit, notes FROM items "
+            "WHERE name LIKE ? OR number LIKE ? OR status LIKE ? ORDER BY id",
+            (search_term, search_term, search_term)
+        )
+        results = cursor.fetchall()
+        conn.close()
+        return results
+
+    def get_item_by_id(self, item_id):
+        """Get single item by ID"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, name, status, number, unit, notes FROM items WHERE id=?",
+            (item_id,)
+        )
+        item = cursor.fetchone()
+        conn.close()
+        return item
+
+    def get_count(self):
+        """Get total items count"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM items")
+        count = cursor.fetchone()[0]
+        conn.close()
+        return count
+
+
+# ===== Add Item Window =====
+
+class AddItemWindow:
+    """Window to add a new item"""
+
+    def __init__(self, parent, db, on_added=None):
+        self.parent = parent
+        self.db = db
+        self.on_added = on_added
+        self.result = None
+
+        self.window = tk.Toplevel(parent)
+        self.window.title("إضافة صنف جديد")
+        self.window.geometry("550x520")
+        self.window.configure(bg="#f5f5f5")
+        self.window.transient(parent)
+        self.window.grab_set()
+
+        _set_window_icon(self.window)
+
+        # Center
+        self.window.update_idletasks()
+        x = parent.winfo_x() + (parent.winfo_width() - 550) // 2
+        y = parent.winfo_y() + (parent.winfo_height() - 520) // 2
+        self.window.geometry(f"+{x}+{y}")
+
+        self._create_widgets()
+
+    def _create_widgets(self):
+        # Watermark
+        _add_watermark(self.window, 550, 520)
+
+        # Title
+        title = tk.Label(self.window, text="إضافة صنف جديد",
+                         font=("Arial", 18, "bold"),
+                         bg="#f5f5f5", fg="#2c3e50")
+        title.pack(pady=15)
+
+        # Form using grid layout - each field on its own row
+        form = tk.Frame(self.window, bg="#f5f5f5")
+        form.pack(pady=10, padx=40, fill="x")
+
+        # Row 1: Name
+        row1 = tk.Frame(form, bg="#f5f5f5")
+        row1.pack(fill="x", pady=8)
+        tk.Label(row1, text="اسم الصنف:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=(5, 10))
+        self.name_var = tk.StringVar()
+        tk.Entry(row1, textvariable=self.name_var, font=("Arial", 12),
+                 width=35).pack(side="left", padx=5)
+
+        # Row 2: Status
+        row2 = tk.Frame(form, bg="#f5f5f5")
+        row2.pack(fill="x", pady=8)
+        tk.Label(row2, text="الحالة:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=(5, 10))
+        self.status_var = tk.StringVar(value=STATUSES[0])
+        ttk.Combobox(row2, textvariable=self.status_var,
+                     values=STATUSES, state="readonly",
+                     width=20).pack(side="left", padx=5)
+
+        # Row 3: Number
+        row3 = tk.Frame(form, bg="#f5f5f5")
+        row3.pack(fill="x", pady=8)
+        tk.Label(row3, text="الرقم:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=(5, 10))
+        self.number_var = tk.StringVar()
+        tk.Entry(row3, textvariable=self.number_var, font=("Arial", 12),
+                 width=35).pack(side="left", padx=5)
+
+        # Row 4: Unit
+        row4 = tk.Frame(form, bg="#f5f5f5")
+        row4.pack(fill="x", pady=8)
+        tk.Label(row4, text="الوحدة:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=(5, 10))
+        self.unit_var = tk.StringVar()
+        tk.Entry(row4, textvariable=self.unit_var, font=("Arial", 12),
+                 width=35).pack(side="left", padx=5)
+
+        # Row 5: Notes
+        row5 = tk.Frame(form, bg="#f5f5f5")
+        row5.pack(fill="x", pady=8)
+        tk.Label(row5, text="ملاحظات:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=(5, 10))
+        self.notes_var = tk.StringVar()
+        tk.Entry(row5, textvariable=self.notes_var, font=("Arial", 12),
+                 width=35).pack(side="left", padx=5)
+
+        # Buttons
+        btn_frame = tk.Frame(self.window, bg="#f5f5f5")
+        btn_frame.pack(pady=20)
+
+        save_btn = tk.Button(btn_frame, text="حفظ", font=("Arial", 13, "bold"),
+                              bg="#27ae60", fg="white", width=12, height=2,
+                              command=self._save)
+        save_btn.pack(side="left", padx=10)
+
+        cancel_btn = tk.Button(btn_frame, text="إلغاء", font=("Arial", 13, "bold"),
+                                bg="#e74c3c", fg="white", width=12, height=2,
+                                command=self.window.destroy)
+        cancel_btn.pack(side="left", padx=10)
+
+        # Signature
+        _create_signature(self.window)
+
+    def _save(self):
+        name = self.name_var.get().strip()
+        if not name:
+            messagebox.showwarning("تحذير", "يرجى إدخال اسم الصنف")
+            return
+
+        self.db.add_item(
+            name,
+            self.status_var.get(),
+            self.number_var.get().strip(),
+            self.unit_var.get().strip(),
+            self.notes_var.get().strip()
+        )
+        self.result = "added"
+        if self.on_added:
+            self.on_added()
+        messagebox.showinfo("نجاح", "تم إضافة الصنف بنجاح")
+        self.window.destroy()
+
+
+# ===== Search Window =====
+
+class SearchWindow:
+    """Window to search and manage items"""
+
+    def __init__(self, parent, db, on_refresh=None):
+        self.parent = parent
+        self.db = db
+        self.on_refresh = on_refresh
+        self.window = tk.Toplevel(parent)
+        self.window.title("البحث عن صنف")
+        self.window.geometry("780x600")
+        self.window.configure(bg="#f5f5f5")
+        self.window.transient(parent)
+        self.window.grab_set()
+
+        _set_window_icon(self.window)
+
+        # Center
+        self.window.update_idletasks()
+        x = parent.winfo_x() + (parent.winfo_width() - 780) // 2
+        y = parent.winfo_y() + (parent.winfo_height() - 600) // 2
+        self.window.geometry(f"+{x}+{y}")
+
+        self._create_widgets()
+
+    def _create_widgets(self):
+        # Watermark
+        _add_watermark(self.window, 780, 600)
+
+        # Title
+        title = tk.Label(self.window, text="البحث عن صنف",
+                         font=("Arial", 18, "bold"),
+                         bg="#f5f5f5", fg="#2c3e50")
+        title.pack(pady=15)
+
+        # Search bar
+        search_frame = tk.Frame(self.window, bg="#f5f5f5")
+        search_frame.pack(pady=10, fill="x", padx=20)
+
+        tk.Label(search_frame, text="ابحث:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=5)
+        self.search_var = tk.StringVar()
+        search_entry = tk.Entry(search_frame, textvariable=self.search_var,
+                                 font=("Arial", 12), width=40)
+        search_entry.pack(side="right", padx=10)
+        search_entry.bind("<Return>", lambda e: self._search())
+
+        search_btn = tk.Button(search_frame, text="بحث", font=("Arial", 12, "bold"),
+                                bg="#3498db", fg="white", width=8,
+                                command=self._search)
+        search_btn.pack(side="right", padx=5)
+
+        show_all_btn = tk.Button(search_frame, text="عرض الكل",
+                                  font=("Arial", 12, "bold"),
+                                  bg="#2ecc71", fg="white", width=10,
+                                  command=self._show_all)
+        show_all_btn.pack(side="right", padx=5)
+
+        # Treeview
+        tree_frame = tk.Frame(self.window, bg="#f5f5f5")
+        tree_frame.pack(pady=10, fill="both", expand=True, padx=20)
+
+        style = ttk.Style()
+        style.configure("Search.Treeview", font=("Arial", 11), rowheight=30)
+        style.configure("Search.Treeview.Heading", font=("Arial", 12, "bold"))
+        style.map("Search.Treeview",
+                  background=[('selected', '#3498db')],
+                  foreground=[('selected', 'white')])
+
+        columns = ("id", "name", "status", "number", "unit", "notes")
+        self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
+                                  style="Search.Treeview")
+
+        self.tree.heading("id", text="المعرف")
+        self.tree.heading("name", text="اسم الصنف")
+        self.tree.heading("status", text="الحالة")
+        self.tree.heading("number", text="الرقم")
+        self.tree.heading("unit", text="الوحدة")
+        self.tree.heading("notes", text="ملاحظات")
+
+        self.tree.column("id", width=60, anchor="center")
+        self.tree.column("name", width=150, anchor="center")
+        self.tree.column("status", width=80, anchor="center")
+        self.tree.column("number", width=100, anchor="center")
+        self.tree.column("unit", width=100, anchor="center")
+        self.tree.column("notes", width=180, anchor="center")
+
+        scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        self.tree.bind("<Double-1>", self._on_double_click)
+
+        # Action buttons
+        btn_frame = tk.Frame(self.window, bg="#f5f5f5")
+        btn_frame.pack(pady=10)
+
+        edit_btn = tk.Button(btn_frame, text="✏️ تعديل", font=("Arial", 11, "bold"),
+                              bg="#f39c12", fg="white", width=12, height=2,
+                              command=self._edit_selected)
+        edit_btn.pack(side="left", padx=10)
+
+        print_btn = tk.Button(btn_frame, text="🖨️ طباعة", font=("Arial", 11, "bold"),
+                               bg="#2980b9", fg="white", width=12, height=2,
+                               command=self._print_selected)
+        print_btn.pack(side="left", padx=10)
+
+        delete_btn = tk.Button(btn_frame, text="🗑️ حذف", font=("Arial", 11, "bold"),
+                                bg="#e74c3c", fg="white", width=12, height=2,
+                                command=self._delete_selected)
+        delete_btn.pack(side="left", padx=10)
+
+        # Signature
+        _create_signature(self.window)
+
+    def _search(self):
+        query = self.search_var.get().strip()
+        if not query:
+            self._show_all()
+            return
+
+        results = self.db.search_items(query)
+        self._populate_tree(results)
+
+    def _show_all(self):
+        items = self.db.get_all_items()
+        self._populate_tree(items)
+
+    def _populate_tree(self, items):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for item in items:
+            self.tree.insert("", "end", values=item)
+
+    def _on_double_click(self, event):
+        self._edit_selected()
+
+    def _get_selected_item(self):
+        selection = self.tree.selection()
+        if not selection:
+            messagebox.showwarning("تحذير", "يرجى اختيار صنف أولاً")
+            return None
+        item_values = self.tree.item(selection[0])["values"]
+        return item_values
+
+    def _edit_selected(self):
+        item_values = self._get_selected_item()
+        if not item_values:
+            return
+        item_id = item_values[0]
+        EditItemWindow(self.window, self.db, item_id, self._on_item_updated)
+
+    def _on_item_updated(self):
+        """Called when an item is edited - refresh the list"""
+        self._search()
+        if self.on_refresh:
+            self.on_refresh()
+
+    def _print_selected(self):
+        item_values = self._get_selected_item()
+        if not item_values:
+            return
+        _print_item(item_values)
+
+    def _delete_selected(self):
+        item_values = self._get_selected_item()
+        if not item_values:
+            return
+        item_id = item_values[0]
+        name = item_values[1]
+        if messagebox.askyesno("تأكيد", f"هل تريد حذف الصنف: {name}؟"):
+            self.db.delete_item(item_id)
+            self._search()
+            if self.on_refresh:
+                self.on_refresh()
+
+
+# ===== Edit Item Window =====
+
+class EditItemWindow:
+    """Window to edit an existing item"""
+
+    def __init__(self, parent, db, item_id, on_updated=None):
+        self.parent = parent
+        self.db = db
+        self.item_id = item_id
+        self.on_updated = on_updated
+
+        item = self.db.get_item_by_id(item_id)
+        if not item:
+            messagebox.showerror("خطأ", "لم يتم العثور على الصنف")
+            return
+
+        self.window = tk.Toplevel(parent)
+        self.window.title("تعديل صنف")
+        self.window.geometry("500x420")
+        self.window.configure(bg="#f5f5f5")
+        self.window.transient(parent)
+        self.window.grab_set()
+
+        _set_window_icon(self.window)
+
+        # Center
+        self.window.update_idletasks()
+        x = parent.winfo_x() + (parent.winfo_width() - 500) // 2
+        y = parent.winfo_y() + (parent.winfo_height() - 420) // 2
+        self.window.geometry(f"+{x}+{y}")
+
+        self._item = item
+        self._create_widgets()
+
+    def _create_widgets(self):
+        # Watermark
+        _add_watermark(self.window, 500, 420)
+
+        # Title
+        title = tk.Label(self.window, text="تعديل صنف",
+                         font=("Arial", 18, "bold"),
+                         bg="#f5f5f5", fg="#2c3e50")
+        title.pack(pady=15)
+
+        # Form
+        form = tk.Frame(self.window, bg="#f5f5f5")
+        form.pack(pady=10, padx=30, fill="x")
+
+        # Name
+        tk.Label(form, text="اسم الصنف:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
+        self.name_var = tk.StringVar(value=self._item[1])
+        tk.Entry(form, textvariable=self.name_var, font=("Arial", 12),
+                 width=35).pack(side="right", padx=5, pady=5)
+
+        # Status
+        tk.Label(form, text="الحالة:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
+        self.status_var = tk.StringVar(value=self._item[2])
+        ttk.Combobox(form, textvariable=self.status_var,
+                      values=STATUSES, state="readonly",
+                      width=20).pack(side="right", padx=5, pady=5)
+
+        # Number
+        tk.Label(form, text="الرقم:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
+        self.number_var = tk.StringVar(value=self._item[3])
+        tk.Entry(form, textvariable=self.number_var, font=("Arial", 12),
+                 width=35).pack(side="right", padx=5, pady=5)
+
+        # Unit
+        tk.Label(form, text="الوحدة:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
+        self.unit_var = tk.StringVar(value=self._item[4])
+        tk.Entry(form, textvariable=self.unit_var, font=("Arial", 12),
+                 width=35).pack(side="right", padx=5, pady=5)
+
+        # Notes
+        tk.Label(form, text="ملاحظات:", font=("Arial", 12),
+                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
+        self.notes_var = tk.StringVar(value=self._item[5])
+        tk.Entry(form, textvariable=self.notes_var, font=("Arial", 12),
+                 width=35).pack(side="right", padx=5, pady=5)
+
+        # Buttons
+        btn_frame = tk.Frame(self.window, bg="#f5f5f5")
+        btn_frame.pack(pady=20)
+
+        save_btn = tk.Button(btn_frame, text="حفظ", font=("Arial", 13, "bold"),
+                              bg="#27ae60", fg="white", width=12, height=2,
+                              command=self._save)
+        save_btn.pack(side="left", padx=10)
+
+        cancel_btn = tk.Button(btn_frame, text="إلغاء", font=("Arial", 13, "bold"),
+                                bg="#e74c3c", fg="white", width=12, height=2,
+                                command=self.window.destroy)
+        cancel_btn.pack(side="left", padx=10)
+
+        # Signature
+        _create_signature(self.window)
+
+    def _save(self):
+        name = self.name_var.get().strip()
+        if not name:
+            messagebox.showwarning("تحذير", "يرجى إدخال اسم الصنف")
+            return
+
+        self.db.update_item(
+            self.item_id,
+            name,
+            self.status_var.get(),
+            self.number_var.get().strip(),
+            self.unit_var.get().strip(),
+            self.notes_var.get().strip()
+        )
+        messagebox.showinfo("نجاح", "تم تعديل الصنف بنجاح")
+        if self.on_updated:
+            self.on_updated()
+        self.window.destroy()
+
+
+# ===== Main Application =====
+
+class MainApplication:
+    """Main application window"""
+
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title(APP_TITLE)
+        self.root.geometry("850x620")
+        self.root.configure(bg="#f5f5f5")
+        self.root.resizable(True, True)
+
+        _set_window_icon(self.root)
+
+        # Center window
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        x = (screen_width - 850) // 2
+        y = (screen_height - 620) // 2
+        self.root.geometry(f"+{x}+{y}")
+
+        self.db = DatabaseManager()
+        self.current_items = []
+
+        self._create_widgets()
+
+    def _create_widgets(self):
+        # Watermark
+        _add_watermark(self.root, 850, 620)
+
+        # Title
+        title = tk.Label(self.root, text=APP_TITLE,
+                         font=("Arial", 22, "bold"),
+                         bg="#f5f5f5", fg="#2c3e50")
+        title.pack(pady=20)
+
+        # Subtitle
+        subtitle = tk.Label(self.root, text="إدارة الحرب الإلكترونية - علم إيمان تطور",
+                            font=("Arial", 12),
+                            bg="#f5f5f5", fg="#7f8c8d")
+        subtitle.pack(pady=5)
+
+        # Main action icons
+        icon_frame = tk.Frame(self.root, bg="#f5f5f5")
+        icon_frame.pack(pady=40)
+
+        # Add button
+        add_frame = tk.Frame(icon_frame, bg="#f5f5f5")
+        add_frame.pack(side="left", padx=30)
+
+        add_btn = tk.Button(add_frame, text="➕", font=("Arial", 40),
+                             bg="#2ecc71", fg="white", width=5, height=2,
+                             relief="groove", cursor="hand2",
+                             command=self._open_add_window)
+        add_btn.pack()
+
+        add_label = tk.Label(add_frame, text="إضافة صنف",
+                              font=("Arial", 12, "bold"),
+                              bg="#f5f5f5", fg="#27ae60")
+        add_label.pack(pady=5)
+
+        # Search button
+        search_frame = tk.Frame(icon_frame, bg="#f5f5f5")
+        search_frame.pack(side="left", padx=30)
+
+        search_btn = tk.Button(search_frame, text="🔍", font=("Arial", 40),
+                                bg="#3498db", fg="white", width=5, height=2,
+                                relief="groove", cursor="hand2",
+                                command=self._open_search_window)
+        search_btn.pack()
+
+        search_label = tk.Label(search_frame, text="البحث عن صنف",
+                                 font=("Arial", 12, "bold"),
+                                 bg="#f5f5f5", fg="#2980b9")
+        search_label.pack(pady=5)
+
+        # Items count
+        self.stats_label = tk.Label(self.root, text="",
+                                     font=("Arial", 12),
+                                     bg="#f5f5f5", fg="#7f8c8d")
+        self.stats_label.pack(pady=5)
+        self._update_stats()
+
+        # Items table (show all items)
+        tree_frame = tk.Frame(self.root, bg="#f5f5f5")
+        tree_frame.pack(pady=10, fill="both", expand=True, padx=20)
+
+        style = ttk.Style()
+        style.configure("Main.Treeview", font=("Arial", 11), rowheight=30)
+        style.configure("Main.Treeview.Heading", font=("Arial", 12, "bold"))
+        style.map("Main.Treeview",
+                  background=[('selected', '#3498db')],
+                  foreground=[('selected', 'white')])
+
+        columns = ("id", "name", "status", "number", "unit", "notes")
+        self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
+                                  style="Main.Treeview")
+
+        self.tree.heading("id", text="المعرف")
+        self.tree.heading("name", text="اسم الصنف")
+        self.tree.heading("status", text="الحالة")
+        self.tree.heading("number", text="الرقم")
+        self.tree.heading("unit", text="الوحدة")
+        self.tree.heading("notes", text="ملاحظات")
+
+        self.tree.column("id", width=60, anchor="center")
+        self.tree.column("name", width=150, anchor="center")
+        self.tree.column("status", width=80, anchor="center")
+        self.tree.column("number", width=100, anchor="center")
+        self.tree.column("unit", width=100, anchor="center")
+        self.tree.column("notes", width=180, anchor="center")
+
+        scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        self.tree.bind("<Double-1>", self._on_double_click)
+
+        # Bottom action buttons
+        bottom_frame = tk.Frame(self.root, bg="#f5f5f5")
+        bottom_frame.pack(pady=10)
+
+        edit_btn = tk.Button(bottom_frame, text="✏️ تعديل", font=("Arial", 11, "bold"),
+                              bg="#f39c12", fg="white", width=12, height=2,
+                              command=self._edit_selected)
+        edit_btn.pack(side="left", padx=10)
+
+        print_btn = tk.Button(bottom_frame, text="🖨️ طباعة", font=("Arial", 11, "bold"),
+                               bg="#2980b9", fg="white", width=12, height=2,
+                               command=self._print_selected)
+        print_btn.pack(side="left", padx=10)
+
+        delete_btn = tk.Button(bottom_frame, text="🗑️ حذف", font=("Arial", 11, "bold"),
+                                bg="#e74c3c", fg="white", width=12, height=2,
+                                command=self._delete_selected)
+        delete_btn.pack(side="left", padx=10)
+
+        refresh_btn = tk.Button(bottom_frame, text="🔄 تحديث", font=("Arial", 11, "bold"),
+                                 bg="#95a5a6", fg="white", width=12, height=2,
+                                 command=self._show_all_items)
+        refresh_btn.pack(side="left", padx=10)
+
+        # Signature at bottom
+        _create_signature(self.root)
+
+    def _update_stats(self):
+        count = self.db.get_count()
+        self.stats_label.config(text=f"إجمالي الأصناف: {count}")
+
+    def _show_all_items(self):
+        self.current_items = self.db.get_all_items()
+        self._populate_tree(self.current_items)
+        self._update_stats()
+
+    def _populate_tree(self, items):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for item in items:
+            self.tree.insert("", "end", values=item)
+
+    def _on_double_click(self, event):
+        self._edit_selected()
+
+    def _get_selected_item(self):
+        selection = self.tree.selection()
+        if not selection:
+            messagebox.showwarning("تحذير", "يرجى اختيار صنف أولاً")
+            return None
+        item_values = self.tree.item(selection[0])["values"]
+        return item_values
+
+    def _open_add_window(self):
+        AddItemWindow(self.root, self.db, on_added=self._on_item_added)
+
+    def _on_item_added(self):
+        self._show_all_items()
+
+    def _open_search_window(self):
+        SearchWindow(self.root, self.db, on_refresh=self._show_all_items)
+
+    def _edit_selected(self):
+        item_values = self._get_selected_item()
+        if not item_values:
+            return
+        item_id = item_values[0]
+        EditItemWindow(self.root, self.db, item_id, self._on_item_updated)
+
+    def _on_item_updated(self):
+        self._show_all_items()
+
+    def _print_selected(self):
+        item_values = self._get_selected_item()
+        if not item_values:
+            return
+        _print_item(item_values)
+
+    def _delete_selected(self):
+        item_values = self._get_selected_item()
+        if not item_values:
+            return
+        item_id = item_values[0]
+        name = item_values[1]
+        if messagebox.askyesno("تأكيد", f"هل تريد حذف الصنف: {name}؟"):
+            self.db.delete_item(item_id)
+            self._show_all_items()
+
+    def run(self):
+        self._show_all_items()
+        self.root.mainloop()
+
+
+# ===== Main Entry Point =====
+
+if __name__ == "__main__":
+    app = MainApplication()
+    app.run()
