@@ -26,19 +26,37 @@ jobs:
       
         run: python -m pip install --upgrade pip pyinstaller pillow
         
-      - name: Build EXE
+      - name: Build EXE with Universal CRT bundled
       
-        shell: cmd
+        shell: pwsh
         
-        run: pyinstaller --onefile --windowed --name ItemRegistry --icon logo.ico --add-data "logo.png;." item_registry.py
+        run: |
         
+          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.')
+          
+          $crtFiles = Get-ChildItem "$env:WINDIR\SysWOW64\api-ms-win-crt-*.dll"
+          
+          foreach ($f in $crtFiles) { $pyArgs += '--add-binary'; $pyArgs += "$($f.FullName);." }
+          
+          $ucrt = Get-Item "$env:WINDIR\SysWOW64\ucrtbase.dll"
+          
+          $pyArgs += '--add-binary'; $pyArgs += "$($ucrt.FullName);."
+          
+          pyinstaller @pyArgs item_registry.py
+          
       - uses: actions/upload-artifact@v4
       
         with:
         
-          name: ItemRegistry-Windows-32bit
+          name: ItemRegistry-Windows-32bit-UCRT
           
           path: dist/ItemRegistry.exe
+
+
+
+
+
+
 
 
 
