@@ -34,15 +34,21 @@ jobs:
         
           $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.')
           
-          $dllPaths = @()
+          $syswow64 = Join-Path $env:WINDIR 'SysWOW64'
           
-          $dllPaths += Get-ChildItem "$env:WINDIR\SysWOW64\api-ms-win-crt-*.dll" -ErrorAction SilentlyContinue
+          $crtFiles = Get-ChildItem (Join-Path $syswow64 'api-ms-win-crt-*.dll') -ErrorAction Stop
           
-          $dllPaths += Get-Item "$env:WINDIR\SysWOW64\ucrtbase.dll" -ErrorAction SilentlyContinue
+          $math = $crtFiles | Where-Object { $_.Name -ieq 'api-ms-win-crt-math-l1-1-0.dll' }
+          
+          if ($null -eq $math) { throw 'api-ms-win-crt-math-l1-1-0.dll was not found' }
+          
+          $dllPaths = @($crtFiles)
+          
+          $dllPaths += Get-Item (Join-Path $syswow64 'ucrtbase.dll') -ErrorAction Stop
           
           foreach ($name in @('vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','msvcp140_1.dll','concrt140.dll')) {
           
-            $p = Join-Path "$env:WINDIR\SysWOW64" $name
+            $p = Join-Path $syswow64 $name
             
             if (Test-Path $p) { $dllPaths += Get-Item $p }
             
@@ -80,9 +86,12 @@ jobs:
       
         with:
         
-          name: ItemRegistry-Windows-32bit-Final
+          name: ItemRegistry-Windows-32bit-Final-CRT
           
           path: dist/ItemRegistry.exe
+
+
+
 
 
 
