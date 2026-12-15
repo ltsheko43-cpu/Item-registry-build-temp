@@ -632,7 +632,7 @@ class EditItemWindow:
 
         self.window = tk.Toplevel(parent)
         self.window.title("تعديل صنف")
-        self.window.geometry("500x420")
+        self.window.geometry("550x520")
         self.window.configure(bg="#f5f5f5")
         self.window.transient(parent)
         self.window.grab_set()
@@ -641,8 +641,8 @@ class EditItemWindow:
 
         # Center
         self.window.update_idletasks()
-        x = parent.winfo_x() + (parent.winfo_width() - 500) // 2
-        y = parent.winfo_y() + (parent.winfo_height() - 420) // 2
+        x = parent.winfo_x() + (parent.winfo_width() - 550) // 2
+        y = parent.winfo_y() + (parent.winfo_height() - 520) // 2
         self.window.geometry(f"+{x}+{y}")
 
         self._item = item
@@ -650,7 +650,7 @@ class EditItemWindow:
 
     def _create_widgets(self):
         # Watermark
-        _add_watermark(self.window, 500, 420)
+        _add_watermark(self.window, 550, 520)
 
         # Title
         title = tk.Label(self.window, text="تعديل صنف",
@@ -658,45 +658,38 @@ class EditItemWindow:
                          bg="#f5f5f5", fg="#2c3e50")
         title.pack(pady=15)
 
-        # Form
+        # Form: one row per field so every value can be edited visibly.
         form = tk.Frame(self.window, bg="#f5f5f5")
-        form.pack(pady=10, padx=30, fill="x")
+        form.pack(pady=8, padx=40, fill="x")
+        form.columnconfigure(0, weight=1)
 
-        # Name
-        tk.Label(form, text="اسم الصنف:", font=("Arial", 12),
-                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
+        def add_row(row, label_text, variable, widget_type="entry"):
+            tk.Label(form, text=label_text, font=("Arial", 12),
+                     bg="#f5f5f5", anchor="e", width=12).grid(
+                         row=row, column=1, padx=(5, 10), pady=7, sticky="e")
+            if widget_type == "status":
+                widget = ttk.Combobox(form, textvariable=variable,
+                                      values=STATUSES, state="readonly",
+                                      width=28)
+            else:
+                widget = tk.Entry(form, textvariable=variable,
+                                  font=("Arial", 12), width=32)
+            widget.grid(row=row, column=0, padx=5, pady=7, sticky="ew")
+
         self.name_var = tk.StringVar(value=self._item[1])
-        tk.Entry(form, textvariable=self.name_var, font=("Arial", 12),
-                 width=35).pack(side="right", padx=5, pady=5)
+        add_row(0, "اسم الصنف:", self.name_var)
 
-        # Status
-        tk.Label(form, text="الحالة:", font=("Arial", 12),
-                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
         self.status_var = tk.StringVar(value=self._item[2])
-        ttk.Combobox(form, textvariable=self.status_var,
-                      values=STATUSES, state="readonly",
-                      width=20).pack(side="right", padx=5, pady=5)
+        add_row(1, "الحالة:", self.status_var, "status")
 
-        # Number
-        tk.Label(form, text="الرقم:", font=("Arial", 12),
-                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
         self.number_var = tk.StringVar(value=self._item[3])
-        tk.Entry(form, textvariable=self.number_var, font=("Arial", 12),
-                 width=35).pack(side="right", padx=5, pady=5)
+        add_row(2, "الرقم:", self.number_var)
 
-        # Unit
-        tk.Label(form, text="الوحدة:", font=("Arial", 12),
-                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
         self.unit_var = tk.StringVar(value=self._item[4])
-        tk.Entry(form, textvariable=self.unit_var, font=("Arial", 12),
-                 width=35).pack(side="right", padx=5, pady=5)
+        add_row(3, "الوحدة:", self.unit_var)
 
-        # Notes
-        tk.Label(form, text="ملاحظات:", font=("Arial", 12),
-                 bg="#f5f5f5").pack(side="right", padx=5, pady=5)
         self.notes_var = tk.StringVar(value=self._item[5])
-        tk.Entry(form, textvariable=self.notes_var, font=("Arial", 12),
-                 width=35).pack(side="right", padx=5, pady=5)
+        add_row(4, "ملاحظات:", self.notes_var)
 
         # Buttons
         btn_frame = tk.Frame(self.window, bg="#f5f5f5")
