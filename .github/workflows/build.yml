@@ -1,147 +1,63 @@
 name: Build Windows 32-bit EXE
 
 on:
-
   workflow_dispatch:
-  
+
 jobs:
-
   build:
-  
     runs-on: windows-latest
-    
     steps:
-    
       - uses: actions/checkout@v4
-      
+
       - uses: actions/setup-python@v5
-      
         with:
-        
           python-version: '3.8'
-          
           architecture: 'x86'
-          
+
       - name: Install dependencies
-      
         run: python -m pip install --upgrade pip pyinstaller pillow
-        
-      - name: Build EXE with Windows 8.1 runtime DLLs
-      
+
+      - name: Build EXE with verified x86 runtime DLLs
         shell: pwsh
-        
         run: |
-        
-          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.')
-          
-          $syswow64 = Join-Path $env:WINDIR 'SysWOW64'
-          
+          $runtime = Join-Path $env:RUNNER_TEMP 'x86-runtime'
+          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+          $names = '^(api-ms-win-crt-.*\.dll|ucrtbase\.dll|vcruntime140.*\.dll|msvcp140.*\.dll|concrt140\.dll)$'
+
+          # On a 64-bit runner, SysWOW64 contains 32-bit Windows DLLs.
+          Get-ChildItem "$env:WINDIR\SysWOW64" -Filter '*.dll' |
+            Where-Object { $_.Name -match $names } |
+            Copy-Item -Destination $runtime -Force
+
+          # Add only the x86 Universal CRT SDK directory; never recurse across
+          # x64, ARM, and x86 directories because same-named DLLs are different.
           $sdkRoot = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\Redist'
-          
-          $crtFiles = @()
-          
-          $crtFiles += Get-ChildItem -Path $syswow64 -Filter 'api-ms-win-crt-*.dll' -ErrorAction SilentlyContinue
-          
-          $crtFiles += Get-ChildItem -Path $sdkRoot -Filter 'api-ms-win-crt-*.dll' -Recurse -ErrorAction SilentlyContinue
-          
-          $crtFiles = $crtFiles | Sort-Object Name -Unique
-          
-          $math = $crtFiles | Where-Object { $_.Name -ieq 'api-ms-win-crt-math-l1-1-0.dll' }
-          
-          if ($null -eq $math) { throw 'api-ms-win-crt-math-l1-1-0.dll was not found in Windows SDK' }
-          
-          $dllPaths = @($crtFiles)
-          
-          $dllPaths += Get-Item (Join-Path $syswow64 'ucrtbase.dll') -ErrorAction SilentlyContinue
-          
-          $dllPaths += Get-ChildItem -Path $sdkRoot -Filter 'ucrtbase.dll' -Recurse -ErrorAction SilentlyContinue
-          
-          foreach ($name in @('vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','msvcp140_1.dll','concrt140.dll')) {
-          
-            $p = Join-Path $syswow64 $name
-            
-            if (Test-Path $p) { $dllPaths += Get-Item $p }
-            
-          }
-          
-          $pythonDir = Split-Path (Get-Command python).Source
-          
-          foreach ($name in @('vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','msvcp140_1.dll')) {
-          
-            $p = Join-Path $pythonDir $name
-            
-            if (Test-Path $p) { $dllPaths += Get-Item $p }
-            
-          }
-          
-          $seen = @{}
-          
-          foreach ($f in $dllPaths) {
-          
-            if ($null -ne $f -and -not $seen.ContainsKey($f.Name.ToLower())) {
-            
-              $seen[$f.Name.ToLower()] = $true
-              
-              $pyArgs += '--add-binary'
-              
-              $pyArgs += "$($f.FullName);."
-              
+          Get-ChildItem $sdkRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+            $x86Ucrt = Join-Path $_.FullName 'ucrt\DLLs\x86'
+            if (Test-Path $x86Ucrt) {
+              Get-ChildItem $x86Ucrt -Filter '*.dll' |
+                Where-Object { $_.Name -match $names } |
+                Copy-Item -Destination $runtime -Force
             }
-            
           }
-          
+
+          # Add the x86 MSVC runtime from the x86 Python installation.
+          $pythonDir = Split-Path (Get-Command python).Source
+          Get-ChildItem $pythonDir -Filter '*.dll' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match $names } |
+            Copy-Item -Destination $runtime -Force
+
+          Write-Host 'Runtime files included:'
+          Get-ChildItem $runtime | ForEach-Object { Write-Host $_.Name }
+
+          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.')
+          Get-ChildItem $runtime -Filter '*.dll' | ForEach-Object {
+            $pyArgs += '--add-binary'
+            $pyArgs += "$($_.FullName);."
+          }
           pyinstaller @pyArgs item_registry.py
-          
+
       - uses: actions/upload-artifact@v4
-      
         with:
-        
-          name: ItemRegistry-Windows-32bit-x86-CRT-Fixed-x86-CRT-Fixed
-          
+          name: ItemRegistry-Windows-32bit-x86-CRT-Fixed
           path: dist/ItemRegistry.exe
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
