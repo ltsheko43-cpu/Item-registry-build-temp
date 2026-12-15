@@ -96,7 +96,7 @@ jobs:
       
         with:
         
-          name: ItemRegistry-Windows-32bit-Final-CRT
+          name: ItemRegistry-Windows-32bit-x86-CRT-Fixed-x86-CRT-Fixed
           
           path: dist/ItemRegistry.exe
 
