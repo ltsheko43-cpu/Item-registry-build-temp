@@ -36,15 +36,25 @@ jobs:
           
           $syswow64 = Join-Path $env:WINDIR 'SysWOW64'
           
-          $crtFiles = Get-ChildItem (Join-Path $syswow64 'api-ms-win-crt-*.dll') -ErrorAction Stop
+          $sdkRoot = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\Redist'
+          
+          $crtFiles = @()
+          
+          $crtFiles += Get-ChildItem -Path $syswow64 -Filter 'api-ms-win-crt-*.dll' -ErrorAction SilentlyContinue
+          
+          $crtFiles += Get-ChildItem -Path $sdkRoot -Filter 'api-ms-win-crt-*.dll' -Recurse -ErrorAction SilentlyContinue
+          
+          $crtFiles = $crtFiles | Sort-Object Name -Unique
           
           $math = $crtFiles | Where-Object { $_.Name -ieq 'api-ms-win-crt-math-l1-1-0.dll' }
           
-          if ($null -eq $math) { throw 'api-ms-win-crt-math-l1-1-0.dll was not found' }
+          if ($null -eq $math) { throw 'api-ms-win-crt-math-l1-1-0.dll was not found in Windows SDK' }
           
           $dllPaths = @($crtFiles)
           
-          $dllPaths += Get-Item (Join-Path $syswow64 'ucrtbase.dll') -ErrorAction Stop
+          $dllPaths += Get-Item (Join-Path $syswow64 'ucrtbase.dll') -ErrorAction SilentlyContinue
+          
+          $dllPaths += Get-ChildItem -Path $sdkRoot -Filter 'ucrtbase.dll' -Recurse -ErrorAction SilentlyContinue
           
           foreach ($name in @('vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','msvcp140_1.dll','concrt140.dll')) {
           
@@ -89,6 +99,11 @@ jobs:
           name: ItemRegistry-Windows-32bit-Final-CRT
           
           path: dist/ItemRegistry.exe
+
+
+
+
+
 
 
 
