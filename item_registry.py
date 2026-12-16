@@ -205,13 +205,20 @@ def _print_all_items(items):
         messagebox.showinfo("طباعة", "لا توجد أصناف مسجلة للطباعة")
         return
 
+    # Group similar units together in the printed report.
+    sorted_items = sorted(items, key=lambda item: str(item[4] or "").strip().casefold())
     lines = ["نظام تسجيل الأصناف - جميع البيانات", "إدارة الحرب الإلكترونية",
              "========================================"]
-    for index, item in enumerate(items, 1):
+    current_unit = None
+    for index, item in enumerate(sorted_items, 1):
         _item_id, name, status, number, unit, notes = item
+        unit_name = str(unit or "غير محدد").strip() or "غير محدد"
+        if unit_name.casefold() != current_unit:
+            current_unit = unit_name.casefold()
+            lines += [f"الوحدة: {unit_name}", "----------------------------------------"]
         lines += [f"الصنف رقم {index}", f"اسم الصنف: {name}",
                   f"الحالة: {status}", f"الرقم: {number}",
-                  f"الوحدة: {unit}", f"ملاحظات: {notes or ''}",
+                  f"الوحدة: {unit_name}", f"ملاحظات: {notes or ''}",
                   "----------------------------------------"]
     lines += [SIGNATURE_LINE1, SIGNATURE_LINE2]
     _create_pdf(lines, "all_items_report")
