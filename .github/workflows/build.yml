@@ -52,7 +52,7 @@ jobs:
           Write-Host 'Runtime files included:'
           Get-ChildItem $runtime | ForEach-Object { Write-Host $_.Name }
 
-          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.','--add-data','warehouse_data.json;.','--add-data','Amiri-Regular.ttf;.')
+          $pyArgs = @('--onefile','--windowed','--name','ItemRegistryEmblem','--icon','logo.ico','--add-data','logo.png;.','--add-data','logo.ico;.','--add-data','warehouse_data.json;.','--add-data','Amiri-Regular.ttf;.')
           Get-ChildItem $runtime -Filter '*.dll' | ForEach-Object {
             $pyArgs += '--add-binary'
             $pyArgs += "$($_.FullName);."
@@ -62,4 +62,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ItemRegistry-Windows-32bit-x86-CRT-Fixed
-          path: dist/ItemRegistry.exe
+          path: dist/ItemRegistryEmblem.exe
