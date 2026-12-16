@@ -195,6 +195,7 @@ def _create_pdf(lines, filename_prefix="item_report"):
             subprocess.Popen(["xdg-open", pdf_path])
         else:
             messagebox.showinfo("PDF", f"تم إنشاء الملف هنا:\n{pdf_path}")
+        messagebox.showinfo("معاينة PDF", f"تم إنشاء ملف المعاينة وفتحه:\n{pdf_path}")
         return pdf_path
     except Exception as exc:
         messagebox.showerror("خطأ", f"تم إنشاء PDF لكن تعذر فتحه:\n{exc}")
@@ -773,6 +774,30 @@ class EditItemWindow:
         self.window.destroy()
 
 
+# ===== Warehouse Calculations =====
+
+def _warehouse_number(value):
+    """Convert Excel-like numeric cell content to a number when possible."""
+    text = str(value or "").strip().replace(",", "")
+    if not text:
+        return 0.0, False
+    try:
+        return float(text), True
+    except (TypeError, ValueError):
+        return 0.0, False
+
+
+def _warehouse_existing(row):
+    """Calculate existing quantity as opening + entries - exits."""
+    opening, has_opening = _warehouse_number(row.get("opening"))
+    entry, has_entry = _warehouse_number(row.get("entry"))
+    exit_qty, has_exit = _warehouse_number(row.get("exit"))
+    if not (has_opening or has_entry or has_exit):
+        return str(row.get("existing", "") or "")
+    result = opening + entry - exit_qty
+    return str(int(result)) if result.is_integer() else str(result)
+
+
 # ===== Warehouse Register Window =====
 
 class WarehouseWindow:
@@ -849,6 +874,9 @@ class WarehouseWindow:
                 shutil.copyfile(os.path.join(_get_script_dir(), WAREHOUSE_JSON), path)
             with open(path, "r", encoding="utf-8") as f:
                 self.data = json.load(f)
+            for block in self.data.get("blocks", []):
+                for row in block.get("rows", []):
+                    row["existing"] = _warehouse_existing(row)
         except Exception:
             self.data = {"blocks": []}
             messagebox.showerror("خطأ", "تعذر تحميل سجل المخزن المدمج")
@@ -877,8 +905,10 @@ class WarehouseWindow:
             self.tree.delete(item)
         for block_no, block in enumerate(self.data.get("blocks", []), 1):
             for row_no, row in enumerate(block.get("rows", [])):
-                values = [row.get(k, "") for k in
-                          ("name", "opening", "entry", "exit", "existing", "notes")]
+                existing = _warehouse_existing(row)
+                values = [row.get("name", ""), row.get("opening", ""),
+                          row.get("entry", ""), row.get("exit", ""),
+                          existing, row.get("notes", "")]
                 haystack = " ".join(str(v) for v in values).lower()
                 if query and query not in haystack:
                     continue
@@ -930,6 +960,7 @@ class WarehouseRowEditor:
         row = self.parent.data["blocks"][self.block_no]["rows"][self.row_no]
         for key, var in self.vars:
             row[key] = var.get().strip()
+        row["existing"] = _warehouse_existing(row)
         self.parent._save_data()
         self.parent._filter()
         self.window.destroy()
@@ -1173,7 +1204,10 @@ class MainApplication:
         _print_item(item_values)
 
     def _print_all(self):
-        _print_all_items(self.db.get_all_items())
+        try:
+            _print_all_items(self.db.get_all_items())
+        except Exception as exc:
+            messagebox.showerror("خطأ في طباعة الكل", f"تعذر إنشاء معاينة PDF:\n{exc}")
 
     def _delete_selected(self):
         item_values = self._get_selected_item()
