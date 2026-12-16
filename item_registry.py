@@ -213,14 +213,14 @@ def _print_item(item_data):
 
 def _print_all_items(items):
     """Create and open a PDF preview for all registered items."""
-    if not items:
-        messagebox.showinfo("طباعة", "لا توجد أصناف مسجلة للطباعة")
-        return
-
     # Group similar units together in the printed report.
     sorted_items = sorted(items, key=lambda item: str(item[4] or "").strip().casefold())
     lines = ["نظام تسجيل الأصناف - جميع البيانات", "إدارة الحرب الإلكترونية",
              "========================================"]
+    if not sorted_items:
+        lines += ["لا توجد أصناف مسجلة حاليًا.",
+                  "أضف الأصناف أولًا ثم اضغط طباعة الكل مرة أخرى.",
+                  "----------------------------------------"]
     current_unit = None
     for index, item in enumerate(sorted_items, 1):
         _item_id, name, status, number, unit, notes = item
@@ -964,6 +964,16 @@ class MainApplication:
     def _create_widgets(self):
         # Watermark
         _add_watermark(self.root, 850, 620)
+
+        # Signature requested at the upper-left of the main screen.
+        top_signature = tk.Frame(self.root, bg="#f5f5f5")
+        top_signature.place(relx=0.02, rely=0.02, anchor="nw")
+        tk.Label(top_signature, text=SIGNATURE_LINE1,
+                 font=("Arial", 12, "bold"), bg="#f5f5f5",
+                 fg="#2c3e50", anchor="w").pack(anchor="w")
+        tk.Label(top_signature, text=SIGNATURE_LINE2,
+                 font=("Arial", 11, "bold"), bg="#f5f5f5",
+                 fg="#2c3e50", anchor="w").pack(anchor="w")
 
         # Title
         title = tk.Label(self.root, text=APP_TITLE,
