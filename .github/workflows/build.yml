@@ -17,7 +17,7 @@ jobs:
           architecture: 'x86'
 
       - name: Install dependencies
-        run: python -m pip install --upgrade pip pyinstaller pillow
+        run: python -m pip install --upgrade pip pyinstaller pillow reportlab arabic-reshaper python-bidi
 
       - name: Build EXE with verified x86 runtime DLLs
         shell: pwsh
@@ -52,7 +52,7 @@ jobs:
           Write-Host 'Runtime files included:'
           Get-ChildItem $runtime | ForEach-Object { Write-Host $_.Name }
 
-          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.','--add-data','warehouse_data.json;.')
+          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.','--add-data','warehouse_data.json;.','--add-data','Amiri-Regular.ttf;.')
           Get-ChildItem $runtime -Filter '*.dll' | ForEach-Object {
             $pyArgs += '--add-binary'
             $pyArgs += "$($_.FullName);."

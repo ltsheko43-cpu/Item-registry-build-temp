@@ -15,6 +15,12 @@ import platform
 import subprocess
 import tempfile
 import shutil
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+import arabic_reshaper
+from bidi.algorithm import get_display
 
 try:
     from PIL import Image, ImageTk, ImageDraw
@@ -28,6 +34,7 @@ DB_NAME = "items_registry.db"
 LOGO_PNG = "logo.png"
 LOGO_ICO = "logo.ico"
 WAREHOUSE_JSON = "warehouse_data.json"
+PDF_FONT = "Amiri-Regular.ttf"
 SIGNATURE_LINE1 = "\u0625\u0639\u062f\u0627\u062f"  # إعداد
 SIGNATURE_LINE2 = "\u0631\u0627\u0626\u062f / \u0634\u0631\u064a\u0641 \u0645\u062d\u0633\u0646 \u062f\u0633\u0648\u0642\u064a"  # رائد / شريف محسن دسوقي
 STATUSES = ["\u0635\u0627\u0644\u062d", "\u0639\u0627\u0637\u0644"]  # صالح, عاطل
@@ -145,99 +152,69 @@ def _set_window_icon(window):
             pass
 
 
-def _print_item(item_data):
-    """Print item details"""
-    item_id, name, status, number, unit, notes = item_data
+def _rtl(text):
+    """Shape Arabic text for a PDF TrueType font."""
+    return get_display(arabic_reshaper.reshape(str(text or "")))
 
-    # Create temp file with item details
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt",
-                                      delete=False, encoding="utf-8") as f:
-        f.write("=" * 50 + "\n")
-        f.write(f"{'نظام تسجيل الأصناف':^40}\n")
-        f.write(f"{'إدارة الحرب الإلكترونية':^40}\n")
-        f.write("=" * 50 + "\n\n")
-        f.write(f"اسم الصنف: {name}\n")
-        f.write(f"الحالة: {status}\n")
-        f.write(f"الرقم: {number}\n")
-        f.write(f"الوحدة: {unit}\n")
-        if notes:
-            f.write(f"ملاحظات: {notes}\n")
-        f.write("\n" + "-" * 50 + "\n")
-        f.write(f"{SIGNATURE_LINE1}\n")
-        f.write(f"{SIGNATURE_LINE2}\n")
-        temp_path = f.name
 
-    # Print using platform command
-    system = platform.system()
-    if system == "Windows":
-        try:
-            subprocess.run([
-                'powershell', '-Command',
-                f'Start-Process -FilePath "{temp_path}" -Verb Print'
-            ], check=True, capture_output=True, timeout=10)
-            messagebox.showinfo("طباعة", "تم إرسال الصنف للطابعة")
-        except:
-            messagebox.showerror("خطأ", "فشل الطباعة. تأكد من تثبيت الطابعة.")
-    elif system == "Linux":
-        try:
-            subprocess.run(['lp', temp_path], check=True, capture_output=True, timeout=10)
-            messagebox.showinfo("طباعة", "تم إرسال الصنف للطابعة")
-        except:
-            messagebox.showerror("خطأ", "فشل الطباعة.")
-    else:
-        messagebox.showinfo("طباعة", "الطباعة غير مدعومة على هذا النظام.")
-
+def _create_pdf(lines, filename_prefix="item_report"):
+    """Create an Arabic PDF and open it for preview; printing is user-controlled."""
+    font_path = os.path.join(_get_script_dir(), PDF_FONT)
+    font_name = "Amiri"
+    if font_name not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(font_name, font_path))
+    pdf_path = os.path.join(tempfile.gettempdir(), filename_prefix + ".pdf")
+    page_w, page_h = A4
+    pdf = canvas.Canvas(pdf_path, pagesize=A4)
+    pdf.setFont(font_name, 16)
+    y = page_h - 55
+    for line in lines:
+        if y < 55:
+            pdf.showPage()
+            pdf.setFont(font_name, 13)
+            y = page_h - 55
+        pdf.drawRightString(page_w - 45, y, _rtl(line))
+        y -= 25
+    pdf.save()
     try:
-        os.unlink(temp_path)
-    except:
-        pass
+        if platform.system() == "Windows":
+            os.startfile(pdf_path)
+        elif platform.system() == "Linux":
+            subprocess.Popen(["xdg-open", pdf_path])
+        else:
+            messagebox.showinfo("PDF", f"تم إنشاء الملف هنا:\n{pdf_path}")
+        return pdf_path
+    except Exception as exc:
+        messagebox.showerror("خطأ", f"تم إنشاء PDF لكن تعذر فتحه:\n{exc}")
+        return pdf_path
+
+
+def _print_item(item_data):
+    """Create and open a PDF preview for one item."""
+    _item_id, name, status, number, unit, notes = item_data
+    lines = ["نظام تسجيل الأصناف", "إدارة الحرب الإلكترونية", "------------------------------",
+             f"اسم الصنف: {name}", f"الحالة: {status}", f"الرقم: {number}",
+             f"الوحدة: {unit}", f"ملاحظات: {notes or ''}", "------------------------------",
+             SIGNATURE_LINE1, SIGNATURE_LINE2]
+    _create_pdf(lines, "item_report")
 
 
 def _print_all_items(items):
-    """Print all registered items in one report."""
+    """Create and open a PDF preview for all registered items."""
     if not items:
         messagebox.showinfo("طباعة", "لا توجد أصناف مسجلة للطباعة")
         return
 
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt",
-                                      delete=False, encoding="utf-8") as f:
-        f.write("=" * 70 + "\n")
-        f.write(f"{'نظام تسجيل الأصناف - جميع البيانات':^60}\n")
-        f.write(f"{'إدارة الحرب الإلكترونية':^60}\n")
-        f.write("=" * 70 + "\n\n")
-        for index, item in enumerate(items, 1):
-            _item_id, name, status, number, unit, notes = item
-            f.write(f"الصنف رقم {index}\n")
-            f.write(f"اسم الصنف: {name}\n")
-            f.write(f"الحالة: {status}\n")
-            f.write(f"الرقم: {number}\n")
-            f.write(f"الوحدة: {unit}\n")
-            if notes:
-                f.write(f"ملاحظات: {notes}\n")
-            f.write("-" * 70 + "\n")
-        f.write(f"\n{SIGNATURE_LINE1}\n{SIGNATURE_LINE2}\n")
-        temp_path = f.name
-
-    system = platform.system()
-    try:
-        if system == "Windows":
-            subprocess.run(['powershell', '-Command',
-                            f'Start-Process -FilePath "{temp_path}" -Verb Print'],
-                           check=True, capture_output=True, timeout=10)
-        elif system == "Linux":
-            subprocess.run(['lp', temp_path], check=True,
-                           capture_output=True, timeout=10)
-        else:
-            messagebox.showinfo("طباعة", "الطباعة غير مدعومة على هذا النظام.")
-            return
-        messagebox.showinfo("طباعة", "تم إرسال جميع البيانات للطابعة")
-    except Exception:
-        messagebox.showerror("خطأ", "فشل الطباعة. تأكد من تثبيت الطابعة.")
-    finally:
-        try:
-            os.unlink(temp_path)
-        except Exception:
-            pass
+    lines = ["نظام تسجيل الأصناف - جميع البيانات", "إدارة الحرب الإلكترونية",
+             "========================================"]
+    for index, item in enumerate(items, 1):
+        _item_id, name, status, number, unit, notes = item
+        lines += [f"الصنف رقم {index}", f"اسم الصنف: {name}",
+                  f"الحالة: {status}", f"الرقم: {number}",
+                  f"الوحدة: {unit}", f"ملاحظات: {notes or ''}",
+                  "----------------------------------------"]
+    lines += [SIGNATURE_LINE1, SIGNATURE_LINE2]
+    _create_pdf(lines, "all_items_report")
 
 
 # ===== Database Manager =====
