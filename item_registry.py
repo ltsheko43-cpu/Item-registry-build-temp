@@ -27,9 +27,13 @@ def _compatible_md5(data=b"", *args, **kwargs):
 hashlib.md5 = _compatible_md5
 
 from reportlab.lib.pagesizes import A4
+from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.lib.styles import ParagraphStyle
+from xml.sax.saxutils import escape
 import arabic_reshaper
 from bidi.algorithm import get_display
 
@@ -224,28 +228,62 @@ def _print_item(item_data):
 
 
 def _print_all_items(items):
-    """Create and open a PDF preview for all registered items."""
-    # Group similar units together in the printed report.
+    """Create and open a tabular PDF preview for all registered items."""
     sorted_items = sorted(items, key=lambda item: str(item[4] or "").strip().casefold())
-    lines = ["نظام تسجيل الأصناف - جميع البيانات", "إدارة الحرب الإلكترونية",
-             "========================================"]
-    if not sorted_items:
-        lines += ["لا توجد أصناف مسجلة حاليًا.",
-                  "أضف الأصناف أولًا ثم اضغط طباعة الكل مرة أخرى.",
-                  "----------------------------------------"]
-    current_unit = None
-    for index, item in enumerate(sorted_items, 1):
-        _item_id, name, status, number, unit, notes = item
-        unit_name = str(unit or "غير محدد").strip() or "غير محدد"
-        if unit_name.casefold() != current_unit:
-            current_unit = unit_name.casefold()
-            lines += [f"الوحدة: {unit_name}", "----------------------------------------"]
-        lines += [f"الصنف رقم {index}", f"اسم الصنف: {name}",
-                  f"الحالة: {status}", f"الرقم: {number}",
-                  f"الوحدة: {unit_name}", f"ملاحظات: {notes or ''}",
-                  "----------------------------------------"]
-    lines += [SIGNATURE_LINE1, SIGNATURE_LINE2]
-    _create_pdf(lines, "all_items_report")
+    pdf_path = os.path.join(tempfile.gettempdir(), "all_items_report.pdf")
+    font_path = os.path.join(_get_script_dir(), PDF_FONT)
+    if "Amiri" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("Amiri", font_path))
+
+    def cell(value):
+        text = escape(str(value or ""))
+        return Paragraph(_rtl(text), ParagraphStyle(
+            "ArabicCell", fontName="Amiri", fontSize=8.5,
+            leading=12, alignment=2, wordWrap="CJK"))
+
+    table_data = [[cell("ملاحظات"), cell("الوحدة"), cell("الرقم"),
+                   cell("الحالة"), cell("اسم الصنف"), cell("م")]]
+    if sorted_items:
+        for index, item in enumerate(sorted_items, 1):
+            _item_id, name, status, number, unit, notes = item
+            table_data.append([cell(notes), cell(unit or "غير محدد"),
+                               cell(number), cell(status), cell(name), cell(index)])
+    else:
+        table_data.append([cell("لا توجد أصناف مسجلة حاليًا"), "", "", "", "", ""])
+
+    doc = SimpleDocTemplate(pdf_path, pagesize=A4, rightMargin=28,
+                            leftMargin=28, topMargin=35, bottomMargin=45)
+    title_style = ParagraphStyle("ArabicTitle", fontName="Amiri", fontSize=16,
+                                 leading=22, alignment=2, spaceAfter=8)
+    signature_style = ParagraphStyle("ArabicSignature", fontName="Amiri", fontSize=11,
+                                     leading=16, alignment=2, spaceBefore=10)
+    table = Table(table_data, colWidths=[145, 75, 58, 65, 155, 28], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#555555")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#d9eaf7")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+         [colors.white, colors.HexColor("#f4f7f9")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story = [Paragraph(_rtl("نظام تسجيل الأصناف - جميع البيانات"), title_style),
+             Paragraph(_rtl("إدارة الحرب الإلكترونية"), title_style), table,
+             Spacer(1, 10), Paragraph(_rtl(SIGNATURE_LINE1), signature_style),
+             Paragraph(_rtl(SIGNATURE_LINE2), signature_style)]
+    doc.build(story)
+    try:
+        if platform.system() == "Windows":
+            os.startfile(pdf_path)
+        elif platform.system() == "Linux":
+            subprocess.Popen(["xdg-open", pdf_path])
+        else:
+            messagebox.showinfo("PDF", f"تم إنشاء الملف هنا:\n{pdf_path}")
+        messagebox.showinfo("معاينة PDF", f"تم إنشاء جدول الطباعة وفتحه:\n{pdf_path}")
+    except Exception as exc:
+        messagebox.showerror("خطأ", f"تم إنشاء جدول PDF لكن تعذر فتحه:\n{exc}")
+    return pdf_path
 
 
 # ===== Database Manager =====
