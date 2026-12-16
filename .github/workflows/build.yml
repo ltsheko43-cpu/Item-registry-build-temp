@@ -52,7 +52,7 @@ jobs:
           Write-Host 'Runtime files included:'
           Get-ChildItem $runtime | ForEach-Object { Write-Host $_.Name }
 
-          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.')
+          $pyArgs = @('--onefile','--windowed','--name','ItemRegistry','--icon','logo.ico','--add-data','logo.png;.','--add-data','warehouse_data.json;.')
           Get-ChildItem $runtime -Filter '*.dll' | ForEach-Object {
             $pyArgs += '--add-binary'
             $pyArgs += "$($_.FullName);."

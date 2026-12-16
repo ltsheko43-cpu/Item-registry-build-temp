@@ -8,6 +8,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import sqlite3
+import json
 import os
 import sys
 import platform
@@ -26,6 +27,7 @@ APP_TITLE = "نظام تسجيل الأصناف"
 DB_NAME = "items_registry.db"
 LOGO_PNG = "logo.png"
 LOGO_ICO = "logo.ico"
+WAREHOUSE_JSON = "warehouse_data.json"
 SIGNATURE_LINE1 = "\u0625\u0639\u062f\u0627\u062f"  # إعداد
 SIGNATURE_LINE2 = "\u0631\u0627\u0626\u062f / \u0634\u0631\u064a\u0641 \u0645\u062d\u0633\u0646 \u062f\u0633\u0648\u0642\u064a"  # رائد / شريف محسن دسوقي
 STATUSES = ["\u0635\u0627\u0644\u062d", "\u0639\u0627\u0637\u0644"]  # صالح, عاطل
@@ -189,6 +191,53 @@ def _print_item(item_data):
         os.unlink(temp_path)
     except:
         pass
+
+
+def _print_all_items(items):
+    """Print all registered items in one report."""
+    if not items:
+        messagebox.showinfo("طباعة", "لا توجد أصناف مسجلة للطباعة")
+        return
+
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt",
+                                      delete=False, encoding="utf-8") as f:
+        f.write("=" * 70 + "\n")
+        f.write(f"{'نظام تسجيل الأصناف - جميع البيانات':^60}\n")
+        f.write(f"{'إدارة الحرب الإلكترونية':^60}\n")
+        f.write("=" * 70 + "\n\n")
+        for index, item in enumerate(items, 1):
+            _item_id, name, status, number, unit, notes = item
+            f.write(f"الصنف رقم {index}\n")
+            f.write(f"اسم الصنف: {name}\n")
+            f.write(f"الحالة: {status}\n")
+            f.write(f"الرقم: {number}\n")
+            f.write(f"الوحدة: {unit}\n")
+            if notes:
+                f.write(f"ملاحظات: {notes}\n")
+            f.write("-" * 70 + "\n")
+        f.write(f"\n{SIGNATURE_LINE1}\n{SIGNATURE_LINE2}\n")
+        temp_path = f.name
+
+    system = platform.system()
+    try:
+        if system == "Windows":
+            subprocess.run(['powershell', '-Command',
+                            f'Start-Process -FilePath "{temp_path}" -Verb Print'],
+                           check=True, capture_output=True, timeout=10)
+        elif system == "Linux":
+            subprocess.run(['lp', temp_path], check=True,
+                           capture_output=True, timeout=10)
+        else:
+            messagebox.showinfo("طباعة", "الطباعة غير مدعومة على هذا النظام.")
+            return
+        messagebox.showinfo("طباعة", "تم إرسال جميع البيانات للطابعة")
+    except Exception:
+        messagebox.showerror("خطأ", "فشل الطباعة. تأكد من تثبيت الطابعة.")
+    finally:
+        try:
+            os.unlink(temp_path)
+        except Exception:
+            pass
 
 
 # ===== Database Manager =====
@@ -728,6 +777,87 @@ class EditItemWindow:
         self.window.destroy()
 
 
+# ===== Warehouse Register Window =====
+
+class WarehouseWindow:
+    """Display the imported warehouse register without requiring Excel."""
+
+    def __init__(self, parent):
+        self.parent = parent
+        self.window = tk.Toplevel(parent)
+        self.window.title("سجل المخزن")
+        self.window.geometry("1050x650")
+        self.window.configure(bg="#f5f5f5")
+        self.window.transient(parent)
+        _set_window_icon(self.window)
+        self._create_widgets()
+        self._load_data()
+
+    def _create_widgets(self):
+        _add_watermark(self.window, 1050, 650)
+        title = tk.Label(self.window, text="سجل المخزن",
+                         font=("Arial", 20, "bold"),
+                         bg="#f5f5f5", fg="#2c3e50")
+        title.pack(pady=12)
+
+        bar = tk.Frame(self.window, bg="#f5f5f5")
+        bar.pack(fill="x", padx=20, pady=(0, 8))
+        tk.Label(bar, text="بحث في اسم الصنف أو الملاحظات:",
+                 font=("Arial", 11), bg="#f5f5f5").pack(side="right", padx=6)
+        self.search_var = tk.StringVar()
+        entry = tk.Entry(bar, textvariable=self.search_var,
+                         font=("Arial", 11), width=38)
+        entry.pack(side="right", padx=6)
+        entry.bind("<KeyRelease>", lambda e: self._filter())
+
+        frame = tk.Frame(self.window, bg="#f5f5f5")
+        frame.pack(fill="both", expand=True, padx=20, pady=5)
+        columns = ("block", "name", "opening", "entry", "exit", "existing", "notes")
+        self.tree = ttk.Treeview(frame, columns=columns, show="headings")
+        headings = {
+            "block": "رقم السجل", "name": "اسم الصنف",
+            "opening": "الكمية الافتتاحية", "entry": "دخول",
+            "exit": "خروج", "existing": "الكمية الموجودة", "notes": "ملاحظات"
+        }
+        widths = {"block": 85, "name": 220, "opening": 125,
+                  "entry": 80, "exit": 80, "existing": 125, "notes": 220}
+        for col in columns:
+            self.tree.heading(col, text=headings[col])
+            self.tree.column(col, width=widths[col], anchor="center")
+        scroll_y = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
+        scroll_x = ttk.Scrollbar(frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
+        _create_signature(self.window)
+
+    def _load_data(self):
+        path = os.path.join(_get_script_dir(), WAREHOUSE_JSON)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                self.data = json.load(f)
+        except Exception:
+            self.data = {"blocks": []}
+            messagebox.showerror("خطأ", "تعذر تحميل سجل المخزن المدمج")
+        self._filter()
+
+    def _filter(self):
+        query = self.search_var.get().strip().lower()
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for block_no, block in enumerate(self.data.get("blocks", []), 1):
+            for row in block.get("rows", []):
+                values = [row.get(k, "") for k in
+                          ("name", "opening", "entry", "exit", "existing", "notes")]
+                haystack = " ".join(str(v) for v in values).lower()
+                if query and query not in haystack:
+                    continue
+                self.tree.insert("", "end", values=[block_no] + values)
+
+
 # ===== Main Application =====
 
 class MainApplication:
@@ -803,6 +933,32 @@ class MainApplication:
                                  font=("Arial", 12, "bold"),
                                  bg="#f5f5f5", fg="#2980b9")
         search_label.pack(pady=5)
+
+        # Warehouse register button
+        warehouse_frame = tk.Frame(icon_frame, bg="#f5f5f5")
+        warehouse_frame.pack(side="left", padx=20)
+        warehouse_btn = tk.Button(warehouse_frame, text="📦", font=("Arial", 40),
+                                  bg="#8e44ad", fg="white", width=5, height=2,
+                                  relief="groove", cursor="hand2",
+                                  command=self._open_warehouse_window)
+        warehouse_btn.pack()
+        warehouse_label = tk.Label(warehouse_frame, text="سجل المخزن",
+                                   font=("Arial", 12, "bold"),
+                                   bg="#f5f5f5", fg="#8e44ad")
+        warehouse_label.pack(pady=5)
+
+        # Print-all button
+        all_print_frame = tk.Frame(icon_frame, bg="#f5f5f5")
+        all_print_frame.pack(side="left", padx=20)
+        all_print_btn = tk.Button(all_print_frame, text="🖨️", font=("Arial", 40),
+                                  bg="#16a085", fg="white", width=5, height=2,
+                                  relief="groove", cursor="hand2",
+                                  command=self._print_all)
+        all_print_btn.pack()
+        all_print_label = tk.Label(all_print_frame, text="طباعة الكل",
+                                   font=("Arial", 12, "bold"),
+                                   bg="#f5f5f5", fg="#16a085")
+        all_print_label.pack(pady=5)
 
         # Items count
         self.stats_label = tk.Label(self.root, text="",
@@ -910,6 +1066,9 @@ class MainApplication:
     def _open_search_window(self):
         SearchWindow(self.root, self.db, on_refresh=self._show_all_items)
 
+    def _open_warehouse_window(self):
+        WarehouseWindow(self.root)
+
     def _edit_selected(self):
         item_values = self._get_selected_item()
         if not item_values:
@@ -925,6 +1084,9 @@ class MainApplication:
         if not item_values:
             return
         _print_item(item_values)
+
+    def _print_all(self):
+        _print_all_items(self.db.get_all_items())
 
     def _delete_selected(self):
         item_values = self._get_selected_item()
