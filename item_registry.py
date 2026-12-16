@@ -9,12 +9,23 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import sqlite3
 import json
+import hashlib
 import os
 import sys
 import platform
 import subprocess
 import tempfile
 import shutil
+
+# ReportLab may pass the newer ``usedforsecurity`` keyword to hashlib.md5.
+# Python/OpenSSL combinations commonly found on Windows 8.1 may reject it.
+# Keep PDF generation compatible by safely ignoring that optional keyword.
+_original_md5 = hashlib.md5
+def _compatible_md5(data=b"", *args, **kwargs):
+    kwargs.pop("usedforsecurity", None)
+    return _original_md5(data, *args, **kwargs)
+hashlib.md5 = _compatible_md5
+
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
