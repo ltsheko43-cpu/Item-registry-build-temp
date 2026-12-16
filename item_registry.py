@@ -150,6 +150,18 @@ def _set_window_icon(window):
             window.iconbitmap(ico_path)
         except:
             pass
+    # Also set the raster emblem explicitly; this avoids the generic Tk icon
+    # on Windows systems that cache or reject an ICO resource.
+    if HAS_PIL:
+        png_path = os.path.join(script_dir, LOGO_PNG)
+        if os.path.exists(png_path):
+            try:
+                icon_image = Image.open(png_path).convert("RGBA")
+                icon_image.thumbnail((32, 32), Image.LANCZOS)
+                window._emblem_icon = ImageTk.PhotoImage(icon_image)
+                window.iconphoto(True, window._emblem_icon)
+            except Exception:
+                pass
 
 
 def _rtl(text):
@@ -816,11 +828,25 @@ class WarehouseWindow:
         scroll_x.grid(row=1, column=0, sticky="ew")
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
+        self.tree.bind("<Double-1>", lambda _event: self._edit_selected())
+        actions = tk.Frame(self.window, bg="#f5f5f5")
+        actions.pack(pady=(2, 6))
+        tk.Button(actions, text="تعديل الصف المحدد", font=("Arial", 11, "bold"),
+                  bg="#3498db", fg="white", width=18,
+                  command=self._edit_selected).pack(side="left", padx=6)
+        tk.Button(actions, text="حفظ سجل المخزن", font=("Arial", 11, "bold"),
+                  bg="#27ae60", fg="white", width=18,
+                  command=self._save_data).pack(side="left", padx=6)
         _create_signature(self.window)
 
+    def _data_path(self):
+        return os.path.join(_get_data_dir(), WAREHOUSE_JSON)
+
     def _load_data(self):
-        path = os.path.join(_get_script_dir(), WAREHOUSE_JSON)
+        path = self._data_path()
         try:
+            if not os.path.exists(path):
+                shutil.copyfile(os.path.join(_get_script_dir(), WAREHOUSE_JSON), path)
             with open(path, "r", encoding="utf-8") as f:
                 self.data = json.load(f)
         except Exception:
@@ -828,18 +854,85 @@ class WarehouseWindow:
             messagebox.showerror("خطأ", "تعذر تحميل سجل المخزن المدمج")
         self._filter()
 
+    def _save_data(self):
+        try:
+            with open(self._data_path(), "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False, indent=2)
+            messagebox.showinfo("تم الحفظ", "تم حفظ بيانات سجل المخزن بنجاح")
+        except Exception as exc:
+            messagebox.showerror("خطأ", f"تعذر حفظ سجل المخزن:\n{exc}")
+
+    def _edit_selected(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("تعديل", "اختر صفًا أولًا أو اضغط مرتين على الصف")
+            return
+        tags = self.tree.item(selected[0]).get("tags", ())
+        if len(tags) >= 2:
+            WarehouseRowEditor(self, int(tags[0]), int(tags[1]))
+
     def _filter(self):
         query = self.search_var.get().strip().lower()
         for item in self.tree.get_children():
             self.tree.delete(item)
         for block_no, block in enumerate(self.data.get("blocks", []), 1):
-            for row in block.get("rows", []):
+            for row_no, row in enumerate(block.get("rows", [])):
                 values = [row.get(k, "") for k in
                           ("name", "opening", "entry", "exit", "existing", "notes")]
                 haystack = " ".join(str(v) for v in values).lower()
                 if query and query not in haystack:
                     continue
-                self.tree.insert("", "end", values=[block_no] + values)
+                self.tree.insert("", "end", values=[block_no] + values,
+                                 tags=(str(block_no - 1), str(row_no)))
+
+
+# ===== Warehouse Row Editor =====
+
+class WarehouseRowEditor:
+    """Edit and persist one row from the embedded warehouse register."""
+
+    def __init__(self, parent, block_no, row_no):
+        self.parent = parent
+        self.block_no = block_no
+        self.row_no = row_no
+        self.window = tk.Toplevel(parent.window)
+        self.window.title("تعديل بيانات سجل المخزن")
+        self.window.geometry("560x430")
+        self.window.configure(bg="#f5f5f5")
+        self.window.transient(parent.window)
+        self.window.grab_set()
+        _set_window_icon(self.window)
+        row = parent.data["blocks"][block_no]["rows"][row_no]
+        self.vars = []
+        labels = [("name", "اسم الصنف"), ("opening", "الكمية الافتتاحية"),
+                  ("entry", "دخول"), ("exit", "خروج"), ("notes", "ملاحظات")]
+        form = tk.Frame(self.window, bg="#f5f5f5")
+        form.pack(fill="both", expand=True, padx=35, pady=20)
+        for index, (key, label) in enumerate(labels):
+            tk.Label(form, text=label + ":", font=("Arial", 12),
+                     bg="#f5f5f5", anchor="e", width=18).grid(
+                         row=index, column=1, padx=8, pady=8, sticky="e")
+            var = tk.StringVar(value=str(row.get(key, "") or ""))
+            self.vars.append((key, var))
+            tk.Entry(form, textvariable=var, font=("Arial", 12), width=30).grid(
+                row=index, column=0, padx=8, pady=8, sticky="ew")
+        buttons = tk.Frame(self.window, bg="#f5f5f5")
+        buttons.pack(pady=8)
+        tk.Button(buttons, text="حفظ", font=("Arial", 12, "bold"),
+                  bg="#27ae60", fg="white", width=12,
+                  command=self._save).pack(side="left", padx=8)
+        tk.Button(buttons, text="إلغاء", font=("Arial", 12, "bold"),
+                  bg="#e74c3c", fg="white", width=12,
+                  command=self.window.destroy).pack(side="left", padx=8)
+        _create_signature(self.window)
+
+    def _save(self):
+        row = self.parent.data["blocks"][self.block_no]["rows"][self.row_no]
+        for key, var in self.vars:
+            row[key] = var.get().strip()
+        self.parent._save_data()
+        self.parent._filter()
+        self.window.destroy()
 
 
 # ===== Main Application =====
