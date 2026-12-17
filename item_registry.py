@@ -184,6 +184,29 @@ def _rtl(text):
     return get_display(arabic_reshaper.reshape(str(text or "")))
 
 
+def _open_pdf_preview(pdf_path):
+    """Open a PDF through Windows Explorer without failing PDF creation."""
+    if platform.system() == "Windows":
+        try:
+            # Explorer delegates the PDF to the registered viewer and returns
+            # immediately, avoiding WinError 2144927142 from os.startfile.
+            subprocess.Popen(["explorer.exe", pdf_path])
+            return True
+        except Exception:
+            try:
+                os.startfile(pdf_path)
+                return True
+            except Exception:
+                return False
+    if platform.system() == "Linux":
+        try:
+            subprocess.Popen(["xdg-open", pdf_path])
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def _create_pdf(lines, filename_prefix="item_report"):
     """Create an Arabic PDF and open it for preview; printing is user-controlled."""
     font_path = os.path.join(_get_script_dir(), PDF_FONT)
@@ -203,18 +226,12 @@ def _create_pdf(lines, filename_prefix="item_report"):
         pdf.drawRightString(page_w - 45, y, _rtl(line))
         y -= 25
     pdf.save()
-    try:
-        if platform.system() == "Windows":
-            os.startfile(pdf_path)
-        elif platform.system() == "Linux":
-            subprocess.Popen(["xdg-open", pdf_path])
-        else:
-            messagebox.showinfo("PDF", f"تم إنشاء الملف هنا:\n{pdf_path}")
+    opened = _open_pdf_preview(pdf_path)
+    if opened:
         messagebox.showinfo("معاينة PDF", f"تم إنشاء ملف المعاينة وفتحه:\n{pdf_path}")
-        return pdf_path
-    except Exception as exc:
-        messagebox.showerror("خطأ", f"تم إنشاء PDF لكن تعذر فتحه:\n{exc}")
-        return pdf_path
+    else:
+        messagebox.showwarning("تم إنشاء PDF", f"تم إنشاء الملف، لكن لا يوجد عارض PDF متاح لفتحه تلقائيًا:\n{pdf_path}")
+    return pdf_path
 
 
 def _print_item(item_data):
@@ -273,16 +290,10 @@ def _print_all_items(items):
              Spacer(1, 10), Paragraph(_rtl(SIGNATURE_LINE1), signature_style),
              Paragraph(_rtl(SIGNATURE_LINE2), signature_style)]
     doc.build(story)
-    try:
-        if platform.system() == "Windows":
-            os.startfile(pdf_path)
-        elif platform.system() == "Linux":
-            subprocess.Popen(["xdg-open", pdf_path])
-        else:
-            messagebox.showinfo("PDF", f"تم إنشاء الملف هنا:\n{pdf_path}")
+    if _open_pdf_preview(pdf_path):
         messagebox.showinfo("معاينة PDF", f"تم إنشاء جدول الطباعة وفتحه:\n{pdf_path}")
-    except Exception as exc:
-        messagebox.showerror("خطأ", f"تم إنشاء جدول PDF لكن تعذر فتحه:\n{exc}")
+    else:
+        messagebox.showwarning("تم إنشاء جدول PDF", f"تم إنشاء الجدول، لكن لا يوجد عارض PDF متاح لفتحه تلقائيًا:\n{pdf_path}")
     return pdf_path
 
 
