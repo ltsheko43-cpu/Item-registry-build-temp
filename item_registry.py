@@ -1049,8 +1049,11 @@ class WarehouseWindow:
         query = self.search_var.get().strip().lower()
         for item in self.tree.get_children():
             self.tree.delete(item)
+        serial = 1
         for block_no, block in enumerate(self.data.get("blocks", []), 1):
             for row_no, row in enumerate(block.get("rows", [])):
+                current_serial = serial
+                serial += 1
                 existing = _warehouse_existing(row)
                 values = [row.get("name", ""), row.get("opening", ""),
                           row.get("entry", ""), row.get("exit", ""),
@@ -1058,7 +1061,7 @@ class WarehouseWindow:
                 haystack = " ".join(str(v) for v in values).lower()
                 if query and query not in haystack:
                     continue
-                self.tree.insert("", "end", values=[block_no] + values,
+                self.tree.insert("", "end", values=[current_serial] + values,
                                  tags=(str(block_no - 1), str(row_no)))
 
 
