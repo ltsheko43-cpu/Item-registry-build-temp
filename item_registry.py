@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-نظام تسجيل الأصناف
+منظومة التأمين الفني
 إدارة الحرب الإلكترونية - علم إيمان تطور
 """
 
@@ -44,7 +44,7 @@ except ImportError:
     HAS_PIL = False
 
 # ===== Constants =====
-APP_TITLE = "نظام تسجيل الأصناف"
+APP_TITLE = "منظومة التأمين الفني"
 DB_NAME = "items_registry.db"
 LOGO_PNG = "logo.png"
 LOGO_ICO = "logo.ico"
@@ -259,7 +259,7 @@ def _create_pdf(lines, filename_prefix="item_report"):
 def _print_item(item_data):
     """Create and open a PDF preview for one item."""
     _item_id, name, status, number, unit, notes = item_data
-    lines = ["نظام تسجيل الأصناف", "إدارة الحرب الإلكترونية", "------------------------------",
+    lines = ["منظومة التأمين الفني", "إدارة الحرب الإلكترونية", "------------------------------",
              f"اسم الصنف: {name}", f"الحالة: {status}", f"الرقم: {number}",
              f"الوحدة: {unit}", f"ملاحظات: {notes or ''}", "------------------------------",
              SIGNATURE_LINE1, SIGNATURE_LINE2]
@@ -307,7 +307,7 @@ def _print_all_items(items):
         ("TOPPADDING", (0, 0), (-1, -1), 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
     ]))
-    story = [Paragraph(_rtl("نظام تسجيل الأصناف - جميع البيانات"), title_style),
+    story = [Paragraph(_rtl("منظومة التأمين الفني - جميع البيانات"), title_style),
              Paragraph(_rtl("إدارة الحرب الإلكترونية"), title_style), table,
              Spacer(1, 10), Paragraph(_rtl(SIGNATURE_LINE1), signature_style),
              Paragraph(_rtl(SIGNATURE_LINE2), signature_style)]
