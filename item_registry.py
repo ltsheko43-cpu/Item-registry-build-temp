@@ -87,6 +87,28 @@ def _get_data_dir():
     return data_dir
 
 
+def _get_desktop_dir():
+    """Return the user's Desktop folder for easy PDF sharing."""
+    candidates = []
+    home = os.path.expanduser("~")
+    if platform.system() == "Windows":
+        user_profile = os.environ.get("USERPROFILE", home)
+        candidates = [os.path.join(user_profile, "Desktop"),
+                      os.path.join(user_profile, "OneDrive", "Desktop")]
+    else:
+        candidates = [os.path.join(home, "Desktop"),
+                      os.path.join(home, "سطح المكتب")]
+    for path in candidates:
+        if os.path.isdir(path):
+            return path
+    path = candidates[0]
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        return tempfile.gettempdir()
+    return path
+
+
 def _create_signature(parent):
     """
     Create signature widget using native Tkinter labels.
@@ -213,7 +235,7 @@ def _create_pdf(lines, filename_prefix="item_report"):
     font_name = "Amiri"
     if font_name not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont(font_name, font_path))
-    pdf_path = os.path.join(tempfile.gettempdir(), filename_prefix + ".pdf")
+    pdf_path = os.path.join(_get_desktop_dir(), filename_prefix + ".pdf")
     page_w, page_h = A4
     pdf = canvas.Canvas(pdf_path, pagesize=A4)
     pdf.setFont(font_name, 16)
@@ -247,7 +269,7 @@ def _print_item(item_data):
 def _print_all_items(items):
     """Create and open a tabular PDF preview for all registered items."""
     sorted_items = sorted(items, key=lambda item: str(item[4] or "").strip().casefold())
-    pdf_path = os.path.join(tempfile.gettempdir(), "all_items_report.pdf")
+    pdf_path = os.path.join(_get_desktop_dir(), "all_items_report.pdf")
     font_path = os.path.join(_get_script_dir(), PDF_FONT)
     if "Amiri" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("Amiri", font_path))
