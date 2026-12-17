@@ -319,6 +319,67 @@ def _print_all_items(items):
     return pdf_path
 
 
+def _print_warehouse_report(data):
+    """Create a tabular PDF report for the warehouse register."""
+    pdf_path = os.path.join(_get_desktop_dir(), "warehouse_register_report.pdf")
+    font_path = os.path.join(_get_script_dir(), PDF_FONT)
+    if "Amiri" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("Amiri", font_path))
+
+    def cell(value):
+        text = escape(str(value or ""))
+        return Paragraph(_rtl(text), ParagraphStyle(
+            "WarehouseCell", fontName="Amiri", fontSize=8,
+            leading=11, alignment=2, wordWrap="CJK"))
+
+    table_data = [[cell("ملاحظات"), cell("الكمية الموجودة"), cell("خروج"),
+                   cell("دخول"), cell("الكمية الافتتاحية"), cell("اسم الصنف"),
+                   cell("رقم السجل")]]
+    index = 1
+    for block in data.get("blocks", []):
+        for row in block.get("rows", []):
+            table_data.append([
+                cell(row.get("notes", "")),
+                cell(_warehouse_existing(row)),
+                cell(row.get("exit", "")),
+                cell(row.get("entry", "")),
+                cell(row.get("opening", "")),
+                cell(row.get("name", "")),
+                cell(index),
+            ])
+            index += 1
+    if len(table_data) == 1:
+        table_data.append([cell("لا توجد بيانات في سجل المخزن"), "", "", "", "", "", ""])
+
+    doc = SimpleDocTemplate(pdf_path, pagesize=A4, rightMargin=24,
+                            leftMargin=24, topMargin=35, bottomMargin=45)
+    title_style = ParagraphStyle("WarehouseTitle", fontName="Amiri", fontSize=16,
+                                 leading=22, alignment=2, spaceAfter=8)
+    signature_style = ParagraphStyle("WarehouseSignature", fontName="Amiri", fontSize=11,
+                                     leading=16, alignment=2, spaceBefore=10)
+    table = Table(table_data, colWidths=[105, 85, 48, 48, 85, 155, 42], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#555555")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#d9eaf7")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+         [colors.white, colors.HexColor("#f4f7f9")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story = [Paragraph(_rtl("منظومة التأمين الفني - تقرير سجل المخزن"), title_style),
+             Paragraph(_rtl("الكمية الموجودة = الكمية الافتتاحية + دخول - خروج"), title_style),
+             table, Spacer(1, 10), Paragraph(_rtl(SIGNATURE_LINE1), signature_style),
+             Paragraph(_rtl(SIGNATURE_LINE2), signature_style)]
+    doc.build(story)
+    if _open_pdf_preview(pdf_path):
+        messagebox.showinfo("معاينة PDF", f"تم إنشاء تقرير سجل المخزن وفتحه:\n{pdf_path}")
+    else:
+        messagebox.showwarning("تم إنشاء التقرير", f"تم إنشاء التقرير، لكن تعذر فتحه تلقائيًا:\n{pdf_path}")
+    return pdf_path
+
+
 # ===== Database Manager =====
 
 class DatabaseManager:
@@ -944,6 +1005,9 @@ class WarehouseWindow:
         tk.Button(actions, text="حفظ سجل المخزن", font=("Arial", 11, "bold"),
                   bg="#27ae60", fg="white", width=18,
                   command=self._save_data).pack(side="left", padx=6)
+        tk.Button(actions, text="طباعة تقرير جدول", font=("Arial", 11, "bold"),
+                  bg="#16a085", fg="white", width=18,
+                  command=lambda: _print_warehouse_report(self.data)).pack(side="left", padx=6)
         _create_signature(self.window)
 
     def _data_path(self):
@@ -1160,6 +1224,15 @@ class MainApplication:
                                    bg="#f5f5f5", fg="#16a085")
         all_print_label.pack(pady=5)
 
+        warehouse_print_frame = tk.Frame(self.root, bg="#f5f5f5")
+        warehouse_print_frame.pack(pady=(0, 8))
+        warehouse_print_btn = tk.Button(
+            warehouse_print_frame, text="📋  طباعة تقرير سجل المخزن (جدول)",
+            font=("Arial", 12, "bold"), bg="#1abc9c", fg="white",
+            width=34, height=2, relief="groove", cursor="hand2",
+            command=self._print_warehouse)
+        warehouse_print_btn.pack()
+
         # Items count
         self.stats_label = tk.Label(self.root, text="",
                                      font=("Arial", 12),
@@ -1290,6 +1363,16 @@ class MainApplication:
             _print_all_items(self.db.get_all_items())
         except Exception as exc:
             messagebox.showerror("خطأ في طباعة الكل", f"تعذر إنشاء معاينة PDF:\n{exc}")
+
+    def _print_warehouse(self):
+        try:
+            warehouse = WarehouseWindow(self.root)
+            warehouse.window.withdraw()
+            warehouse.window.update_idletasks()
+            _print_warehouse_report(warehouse.data)
+            warehouse.window.destroy()
+        except Exception as exc:
+            messagebox.showerror("خطأ في تقرير سجل المخزن", f"تعذر إنشاء معاينة PDF:\n{exc}")
 
     def _delete_selected(self):
         item_values = self._get_selected_item()
