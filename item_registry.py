@@ -207,19 +207,26 @@ def _rtl(text):
 
 
 def _open_pdf_preview(pdf_path):
-    """Open a PDF through Windows Explorer without failing PDF creation."""
+    """Open a PDF with the Windows default viewer without blocking creation."""
     if platform.system() == "Windows":
+        # Try the standard file association first.  On some Windows 8.1
+        # installations, passing a PDF directly to explorer.exe can produce
+        # "Invalid value for register" even though the file is valid.
         try:
-            # Explorer delegates the PDF to the registered viewer and returns
-            # immediately, avoiding WinError 2144927142 from os.startfile.
-            subprocess.Popen(["explorer.exe", pdf_path])
+            os.startfile(pdf_path)
             return True
         except Exception:
-            try:
-                os.startfile(pdf_path)
-                return True
-            except Exception:
-                return False
+            pass
+        try:
+            subprocess.Popen(["rundll32.exe", "url.dll,FileProtocolHandler", pdf_path])
+            return True
+        except Exception:
+            pass
+        try:
+            subprocess.Popen(["explorer.exe", "/select,", pdf_path])
+            return True
+        except Exception:
+            return False
     if platform.system() == "Linux":
         try:
             subprocess.Popen(["xdg-open", pdf_path])
