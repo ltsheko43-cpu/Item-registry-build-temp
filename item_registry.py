@@ -273,10 +273,11 @@ def _print_item(item_data):
     _create_pdf(lines, "item_report")
 
 
-def _print_all_items(items):
-    """Create and open a tabular PDF preview for all registered items."""
+def _print_all_items(items, report_title="منظومة التأمين الفني - جميع البيانات",
+                     filename="all_items_report"):
+    """Create and open a tabular PDF preview for a set of registered items."""
     sorted_items = sorted(items, key=lambda item: str(item[4] or "").strip().casefold())
-    pdf_path = os.path.join(_get_desktop_dir(), "all_items_report.pdf")
+    pdf_path = os.path.join(_get_desktop_dir(), filename + ".pdf")
     font_path = os.path.join(_get_script_dir(), PDF_FONT)
     if "Amiri" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("Amiri", font_path))
@@ -314,7 +315,7 @@ def _print_all_items(items):
         ("TOPPADDING", (0, 0), (-1, -1), 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
     ]))
-    story = [Paragraph(_rtl("منظومة التأمين الفني - جميع البيانات"), title_style),
+    story = [Paragraph(_rtl(report_title), title_style),
              Paragraph(_rtl("إدارة الحرب الإلكترونية"), title_style), table,
              Spacer(1, 10), Paragraph(_rtl(SIGNATURE_LINE1), signature_style),
              Paragraph(_rtl(SIGNATURE_LINE2), signature_style)]
@@ -635,12 +636,13 @@ class AddItemWindow:
 class SearchWindow:
     """Window to search and manage items"""
 
-    def __init__(self, parent, db, on_refresh=None):
+    def __init__(self, parent, db, on_refresh=None, inactive_only=False):
         self.parent = parent
         self.db = db
         self.on_refresh = on_refresh
+        self.inactive_only = inactive_only
         self.window = tk.Toplevel(parent)
-        self.window.title("البحث عن صنف")
+        self.window.title("المعدات العاطلة" if inactive_only else "البحث عن صنف")
         self.window.geometry("780x600")
         self.window.configure(bg="#f5f5f5")
         self.window.transient(parent)
@@ -661,7 +663,8 @@ class SearchWindow:
         _add_watermark(self.window, 780, 600)
 
         # Title
-        title = tk.Label(self.window, text="البحث عن صنف",
+        title = tk.Label(self.window,
+                         text="المعدات العاطلة" if self.inactive_only else "البحث عن صنف",
                          font=("Arial", 18, "bold"),
                          bg="#f5f5f5", fg="#2c3e50")
         title.pack(pady=15)
@@ -683,7 +686,7 @@ class SearchWindow:
                                 command=self._search)
         search_btn.pack(side="right", padx=5)
 
-        show_all_btn = tk.Button(search_frame, text="عرض الكل",
+        show_all_btn = tk.Button(search_frame, text="عرض المعدات العاطلة" if self.inactive_only else "عرض الكل",
                                   font=("Arial", 12, "bold"),
                                   bg="#2ecc71", fg="white", width=10,
                                   command=self._show_all)
@@ -740,6 +743,12 @@ class SearchWindow:
                                command=self._print_selected)
         print_btn.pack(side="left", padx=10)
 
+        if self.inactive_only:
+            report_btn = tk.Button(btn_frame, text="📋 تقرير العاطل", font=("Arial", 11, "bold"),
+                                   bg="#8e44ad", fg="white", width=15, height=2,
+                                   command=self._print_inactive_report)
+            report_btn.pack(side="left", padx=10)
+
         delete_btn = tk.Button(btn_frame, text="🗑️ حذف", font=("Arial", 11, "bold"),
                                 bg="#e74c3c", fg="white", width=12, height=2,
                                 command=self._delete_selected)
@@ -755,10 +764,14 @@ class SearchWindow:
             return
 
         results = self.db.search_items(query)
+        if self.inactive_only:
+            results = [item for item in results if item[2] == "عاطل"]
         self._populate_tree(results)
 
     def _show_all(self):
         items = self.db.get_all_items()
+        if self.inactive_only:
+            items = [item for item in items if item[2] == "عاطل"]
         self._populate_tree(items)
 
     def _populate_tree(self, items):
@@ -796,6 +809,15 @@ class SearchWindow:
         if not item_values:
             return
         _print_item(item_values)
+
+    def _print_inactive_report(self):
+        items = [item for item in self.db.get_all_items() if item[2] == "عاطل"]
+        try:
+            _print_all_items(items, "منظومة التأمين الفني - تقرير المعدات العاطلة",
+                             "inactive_items_report")
+        except Exception as exc:
+            messagebox.showerror("خطأ في تقرير المعدات العاطلة",
+                                 f"تعذر إنشاء معاينة PDF:\n{exc}")
 
     def _delete_selected(self):
         item_values = self._get_selected_item()
@@ -1208,6 +1230,19 @@ class MainApplication:
                                  bg="#f5f5f5", fg="#2980b9")
         search_label.pack(pady=5)
 
+        # Inactive equipment button
+        inactive_frame = tk.Frame(icon_frame, bg="#f5f5f5")
+        inactive_frame.pack(side="left", padx=20)
+        inactive_btn = tk.Button(inactive_frame, text="⚠️", font=("Arial", 40),
+                                 bg="#c0392b", fg="white", width=5, height=2,
+                                 relief="groove", cursor="hand2",
+                                 command=self._open_inactive_window)
+        inactive_btn.pack()
+        inactive_label = tk.Label(inactive_frame, text="المعدات العاطلة",
+                                  font=("Arial", 12, "bold"),
+                                  bg="#f5f5f5", fg="#c0392b")
+        inactive_label.pack(pady=5)
+
         # Warehouse register button
         warehouse_frame = tk.Frame(icon_frame, bg="#f5f5f5")
         warehouse_frame.pack(side="left", padx=20)
@@ -1348,6 +1383,10 @@ class MainApplication:
 
     def _open_search_window(self):
         SearchWindow(self.root, self.db, on_refresh=self._show_all_items)
+
+    def _open_inactive_window(self):
+        SearchWindow(self.root, self.db, on_refresh=self._show_all_items,
+                     inactive_only=True)
 
     def _open_warehouse_window(self):
         WarehouseWindow(self.root)
